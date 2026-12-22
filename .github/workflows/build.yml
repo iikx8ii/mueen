@@ -1,0 +1,30 @@
+name: build
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet run --project test/Dev -c Release -- auto .
+      - run: dotnet run --project test/Dev -c Release -- word .
+      - run: dotnet build src/App -c Release
+      - name: البرنامج نفسه يعمل على ويندوز ويقرأ بياناته
+        shell: pwsh
+        run: |
+          $p = Start-Process src/App/bin/Release/net48/Mueen.exe -ArgumentList '--check' -PassThru -Wait
+          Get-Content "$env:LOCALAPPDATA\Mueen\check.txt" -Encoding utf8
+          exit $p.ExitCode
+      - run: New-Item -ItemType Directory -Force dist
+      - run: choco install nsis -y --no-progress
+      - run: '& "C:\Program Files (x86)\NSIS\makensis.exe" -V2 setup.nsi'
+        working-directory: src
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mueen-Setup
+          path: dist/Mueen-Setup.exe

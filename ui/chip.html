@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>مُعين</title><link rel="stylesheet" href="app.css"><body><div class="chip" id="c"></div>
+<script type="module">
+import{call,el,icon,rose,zoom}from'./lib.js';
+const c=document.getElementById('c');
+// الحديث الناقص قد يختل معناه، فالأصل فيه الكامل. أما الآية فيُستشهد بجزئها كثيرًا
+const pick=(d,q,same,go)=>{const b=(cls,form,t)=>el('button',{class:cls,onclick:go(form)},t);if(q)return[b('go',same?'full':'part',same?'أدخل الآية':'أدخل هذا الجزء'),!same&&b('alt','full','أدخل الآية كاملة')];
+  if(!d.cut)return[b(d.weak?'alt':'go','part','أدخل الحديث')];const long=d.text.length>260,full=b(long||d.weak?'alt':'go','full','أدخله كاملًا'),part=b(long&&!d.weak?'go':'alt','part','هذا الجزء فقط');return long?[part,full]:[full,part]};
+window.onsuggest=async d=>{
+  if(!d)return;zoom(d.size??1);const q=d.type==='quran',go=form=>async e=>{const b=e.currentTarget;c.inert=true;const r=await call('accept',{form});if(!r.error)b.textContent='تم'};c.inert=false;
+  const same=!d.part||d.part===d.text;
+  c.replaceChildren(
+    el('div',{class:'band'},el('span',{},q?`${same?'':'جزء من '}${same?'سورة ':'الآية، سورة '}${d.ref}`:d.ref),el('button',{class:'x','aria-label':'لا أريد',title:'لا أريد',onclick:()=>{c.inert=true;call('dismiss')}},icon.x())),
+    el('div',{class:'t'+(q?' verse':'')},
+      el('div',{class:q&&d.uthmani!==false?'aya':'plain'},d.part||d.text,!q&&d.cut&&'…',q&&same&&d.from===d.to&&rose(d.from)),
+      d.grade&&el('div',{class:'rule'+(d.weak?' weak':'')},d.grade+(d.weak?'. قد يخص بعض ألفاظه.':'')),
+      el('div',{class:'acts'},...pick(d,q,same,go),d.others>0&&el('button',{class:'alt',onclick:()=>call('more',{type:d.type,q:d.typed})},'مواضع أخرى'))));
+  await document.fonts.ready;c.style.height='auto';const h=c.offsetHeight;c.style.height='';call('resize',{h:h+2});
+};
+if(!(window.chrome&&chrome.webview))call('_look').then(d=>window.onsuggest(d));else call('ready');
+</script></body></html>
