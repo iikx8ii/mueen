@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Newtonsoft.Json.Linq;
+using Word = Microsoft.Office.Interop.Word;
+namespace Mueen {
+/// تجربة مُعين مع الوورد الحقيقي: كتاب طويل ومستند ثان، ينشئهما الاختبار بنفسه ولا يلمس غيرهما
+/// MueenTest.exe [مجلد مُعين] [--pages 52] [--claude] [--ui] [--out مجلد]
+static class Real {
+  static readonly StringBuilder log = new StringBuilder(); static int good, bad; static string outDir; static Word.Application app; static Word.Document A, B; static Assistant asst; static WordLink link; static object no = Type.Missing;
+  static void Say(string s) { Console.WriteLine(s); log.AppendLine(s); File.WriteAllText(Path.Combine(outDir, "النتيجة.txt"), log.ToString(), Encoding.UTF8); }
+  static void T(string n, bool ok, string d = "") { if (ok) good++; else bad++; Say((ok ? "  نجح  " : "**فشل** ") + n + (ok ? "" : "  <<" + d.Replace("\r", "¶") + ">>")); }
+  /// كل خطوة وحدها: عطل في واحدة لا يوقف الباقي
+  static void Step(string n, Action f) { try { f(); } catch (Exception e) { T(n, false, (e is AggregateException g ? g.InnerException : e).ToString()); } }
+  static string Opt(string[] a, string k, string d) { int i = Array.IndexOf(a, k); return i >= 0 && i + 1 < a.Length ? a[i + 1] : d; }
+  static JToken Do(string op, JObject a = null) => Task.Run(() => asst.Do(op, a ?? new JObject())).Result;
+  [STAThread] static int Main(string[] a) {
+    Console.OutputEncoding = Encoding.UTF8; outDir = Path.GetFullPath(Opt(a, "--out", Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "نتيجة-" + DateTime.Now.ToString("yyyyMMdd-HHmmss")))); Directory.CreateDirectory(outDir);
+    var root = a.Length > 0 && !a[0].StartsWith("--") ? a[0] : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Mueen"); int pages = int.Parse(Opt(a, "--pages", "52"));
+    if (!File.Exists(Path.Combine(root, "data", "quran.json.gz"))) { Say("لم أجد بيانات مُعين في " + root); return 2; }
+    if (Process.GetProcessesByName("WINWORD").Length > 0) { Say("الوورد مفتوح. احفظ عملك وأغلقه بنفسك ثم أعد التجربة. لم أفتح شيئًا ولم أغير شيئًا."); return 2; }
+    try {
+      app = new Word.Application { Visible = true }; Say("الوورد " + app.Version + " بناء " + app.Build + "، ويندوز " + Environment.OSVersion.Version + "، الذاكرة " + Native.Memory().ToString("0.0") + " جيجابايت");
+      Write(pages); var th = new WordThread(); link = new WordLink(th.Get, th.Run); Native.WordWnd = (IntPtr)A.ActiveWindow.Hwnd;
+      asst = new Assistant(Path.Combine(root, "data"), Path.Combine(root, "prompts"), Path.Combine(outDir, "claude"), new Settings(), link); asst.Loading.Wait();
+      foreach (var x in new[] { Tuple.Create("أول الكتاب", .02), Tuple.Create("وسطه", .5), Tuple.Create("آخره", .97) }) Step(x.Item1, () => Place(x.Item1, x.Item2));
+      Step("مستندان", Two); Step("حالات خاصة", Special); Step("الكلام", Voice); if (a.Contains("--claude")) Step("كلود", Mind); if (a.Contains("--ui")) Step("الواجهة", () => Ui(root));
+    } catch (Exception e) { T("التجربة كلها", false, e.ToString()); } finally { Step("الحفظ", Close); }
+    Say("\nنجح " + good + "، وفشل " + bad + "\nالملفات في " + outDir); return bad == 0 ? 0 : 1;
+  }
+  // ---------- الكتاب
+  static int Pages(Word.Document d) { d.Repaginate(); return d.ComputeStatistics(Word.WdStatistic.wdStatisticPages, ref no); }
+  static void Style(Word.Range r) { r.ParagraphFormat.ReadingOrder = Word.WdReadingOrder.wdReadingOrderRtl; r.ParagraphFormat.Alignment = Word.WdParagraphAlignment.wdAlignParagraphJustify; r.Font.NameBi = "Traditional Arabic"; r.Font.SizeBi = 16; r.ParagraphFormat.SpaceAfter = 8; }
+  static void Write(int pages) {
+    var sw = Stopwatch.StartNew(); B = app.Documents.Add(ref no, ref no, ref no, ref no); B.Content.Text = "ملاحظات جانبية للمؤلف.\rفقرة ثانية في مستند آخر."; Style(B.Content);
+    A = app.Documents.Add(ref no, ref no, ref no, ref no); int ch = 0; A.Content.Text = "كتاب التجربة\r"; Style(A.Content);
+    while (Pages(A) < pages && ch < 200) { // فصل بعد فصل حتى يبلغ العدد
+      int from = A.Content.End - 1; var t = "الفصل " + (ch + 1) + ": " + Book.Titles[ch % Book.Titles.Length] + "\r"; for (int i = 0; i < 12; i++) t += Book.Paras[(i + ch) % Book.Paras.Length] + "\r"; A.Content.InsertAfter(t);
+      Style(A.Range(from, A.Content.End - 1)); object h1 = Word.WdBuiltinStyle.wdStyleHeading1; var h = A.Range(from, from + 1).Paragraphs[1]; h.set_Style(ref h1); h.ReadingOrder = Word.WdReadingOrder.wdReadingOrderRtl; h.Alignment = Word.WdParagraphAlignment.wdAlignParagraphRight;
+      object note = "حاشية تجريبية للفصل " + (ch + 1) + "."; A.Footnotes.Add(A.Range(A.Content.End - 2, A.Content.End - 2), ref no, ref note); ch++;
+    }
+    A.Activate(); T("كتابة كتاب من " + Pages(A) + " صفحة و" + ch + " فصلًا و" + A.Footnotes.Count + " حاشية في " + sw.ElapsedMilliseconds / 1000 + " ثانية", Pages(A) >= pages);
+  }
+  /// فقرة جديدة فارغة عند نسبة من طول المستند، والمؤشر فيها
+  static void New(Word.Document d, double part) { d.Activate(); Native.WordWnd = (IntPtr)d.ActiveWindow.Hwnd; var p = d.Range((int)((d.Content.End - 2) * part), (int)((d.Content.End - 2) * part)).Paragraphs[1]; if ((int)p.OutlineLevel != 10 && p.Next(ref no) != null) p = p.Next(ref no); int e = p.Range.End - 1; app.Selection.SetRange(e, e); app.Selection.TypeParagraph(); Style(app.Selection.Paragraphs[1].Range); }
+  static string Para() => app.Selection.Paragraphs[1].Range.Text; static long Ms(Action f) { var s = Stopwatch.StartNew(); f(); return s.ElapsedMilliseconds; }
+  static void Place(string n, double part) {
+    Say("\n" + n); New(A, part); app.Selection.TypeText("وقال تعالى: ان مع العسر يسرا"); Snap s = null; long pulse = Ms(() => link.Pulse()), read = Ms(() => s = link.Read(false));
+    T(n + ": قراءة الفقرة", s != null && s.Exact && s.Para.StartsWith("وقال تعالى") && s.Caret == s.Para.Length - 1, s == null ? "null" : s.Para + " " + s.Caret + " " + s.Exact); T(n + ": موضع المؤشر على الشاشة", s != null && (s.X != 0 || s.Y != 0)); T(n + ": سرعة المتابعة " + pulse + "ms والقراءة " + read + "ms", pulse < 150 && read < 400);
+    var c = asst.Look(s); T(n + ": تظهر بطاقة الآية", c != null && ((string)c["ref"]).Contains("الشرح"), c + ""); var before = A.Content.Text; JToken r = null; long put = Ms(() => r = Do("accept", new JObject { ["form"] = "part" })); var p = Para();
+    T(n + ": تدخل الآية في موضعها (" + put + "ms)", r["error"] == null && p.Contains("﴿") && p.Contains("﴾ [الشرح") && !p.Contains("ان مع العسر"), r + p); T(n + ": خط المصحف على الآية", Font("﴿", 3) == "Amiri Quran", Font("﴿", 3)); T(n + ": الخط بعدها خط الفقرة", Font("[الشرح", 3) == "Traditional Arabic", Font("[الشرح", 3));
+    object one = 1; A.Undo(ref one); T(n + ": Ctrl+Z واحدة تعيد الكتاب كله كما كان", A.Content.Text == before, Para());
+    s = link.Read(false); asst.Look(s); Do("accept", new JObject { ["form"] = "part" }); app.Selection.TypeText(" وهذا كلام المؤلف"); p = Para(); T(n + ": الكتابة تتصل بعد الآية", p.TrimEnd('\r').EndsWith("] وهذا كلام المؤلف"), p); T(n + ": وخطها خط الفقرة", Font("وهذا كلام", 4) == "Traditional Arabic", Font("وهذا كلام", 4));
+    New(A, part); app.Selection.TypeText("قال النبي ﷺ: لا يؤمن احدكم حتى يحب لاخيه"); int notes = A.Footnotes.Count; before = A.Content.Text; c = asst.Look(link.Read(false)); r = Do("accept", new JObject { ["form"] = "full" }); p = Para(); var mine = app.Selection.Paragraphs[1].Range.Footnotes;
+    T(n + ": الحديث مع حاشيته", c != null && r["error"] == null && A.Footnotes.Count == notes + 1 && mine.Count == 1 && mine[1].Range.Text.Contains("البخاري"), r + p); T(n + ": الحاشية من اليمين", mine.Count == 1 && mine[1].Range.ParagraphFormat.ReadingOrder == Word.WdReadingOrder.wdReadingOrderRtl);
+    A.Undo(ref one); T(n + ": التراجع يزيل الحديث وحاشيته", A.Footnotes.Count == notes && A.Content.Text == before, Para()); asst.Look(link.Read(false)); Do("accept", new JObject { ["form"] = "full" });
+  }
+  static string Font(string mark, int plus) { var r = app.Selection.Paragraphs[1].Range; int i = r.Text.IndexOf(mark, StringComparison.Ordinal); if (i < 0) return "لا يوجد"; var x = app.ActiveDocument.Range(r.Start + i + plus, r.Start + i + plus + 1); return x.Font.NameBi; }
+  // ---------- مستندان
+  static void Two() {
+    Say("\nمستندان مفتوحان"); New(A, .3); app.Selection.TypeText("قال تعالى: ان مع العسر يسرا"); var s = link.Read(false); asst.Look(s); var ta = A.Content.Text; B.Activate(); Native.WordWnd = (IntPtr)B.ActiveWindow.Hwnd; var tb = B.Content.Text;
+    var r = Do("accept", new JObject { ["form"] = "part" }); T("انتقل إلى مستند آخر قبل القبول: لا يُكتب شيء في أي منهما", r["error"] != null && A.Content.Text == ta && B.Content.Text == tb, r + "");
+    New(B, .5); app.Selection.TypeText("قال تعالى: يا ايها الذين امنوا استعينوا بالصبر"); T("البطاقة تعمل في المستند الثاني", asst.Look(link.Read(false)) != null); r = Do("accept", new JObject { ["form"] = "full" }); T("الآية في الثاني وحده", r["error"] == null && B.Content.Text.Contains("[البقرة: ١٥٣]") && A.Content.Text == ta, B.Content.Text);
+    A.Activate(); Native.WordWnd = (IntPtr)A.ActiveWindow.Hwnd; T("العودة إلى الكتاب: يقرأ موضعه", link.Read(false).Doc == A.FullName);
+  }
+  static void Special() {
+    Say("\nحالات خاصة"); var v = (JObject)((JArray)Do("quran", new JObject { ["q"] = "ان مع العسر يسرا" }))[0]; v["form"] = "full";
+    New(A, .6); app.Selection.TypeText("هذه جملة مهمة كتبتها بنفسي."); var q = app.Selection.Paragraphs[1].Range; app.Selection.SetRange(q.Start + 4, q.Start + 12); Do("open"); Do("insert", v); T("بحث عن آية وجملة محددة: لا تُمسح الجملة", Para().StartsWith("هذه جملة مهمة") && Para().Contains("كتبتها بنفسي.") && Para().Contains("﴿"), Para());
+    New(A, .62); var tb = A.Tables.Add(app.Selection.Range, 2, 2, ref no, ref no); app.Selection.SetRange(tb.Cell(1, 1).Range.Start, tb.Cell(1, 1).Range.Start); app.Selection.TypeText("قال تعالى: ان مع العسر يسرا"); var c = asst.Look(link.Read(false)); var r = Do("accept", new JObject { ["form"] = "part" }); T("داخل جدول", c != null && r["error"] == null && tb.Cell(1, 1).Range.Text.Contains("[الشرح") && tb.Rows.Count == 2, r + tb.Cell(1, 1).Range.Text);
+    New(A, .64); app.Selection.TypeText("التاريخ: "); app.Selection.Fields.Add(app.Selection.Range, ref no, ref no, ref no); var was = A.Content.Text; r = Do("insert", v); T("فقرة فيها حقل: يعتذر ولا يغير شيئًا", (string)r["error"] == "field" && A.Content.Text == was, r + "");
+    New(A, .66); A.TrackRevisions = true; app.Selection.TypeText("قال تعالى: ان مع العسر يسرا"); asst.Look(link.Read(false)); r = Do("accept", new JObject { ["form"] = "part" }); bool on = A.TrackRevisions; A.TrackRevisions = false; T("مع تعقب التغييرات", r["error"] == null && on && Para().Contains("[الشرح"), r + Para());
+    var f = A.Footnotes[1].Range; int len = f.Text.Length; f.Select(); app.Selection.Collapse(Word.WdCollapseDirection.wdCollapseEnd); r = Do("insert", v); T("داخل حاشية", r["error"] == null && A.Footnotes[1].Range.Text.Contains("﴿") && A.Footnotes[1].Range.Text.Length > len, r + A.Footnotes[1].Range.Text);
+  }
+  // ---------- الكلام: ما بعد السماع، بصياغة ثابتة دون كلود
+  static void Voice() {
+    Say("\nالكتابة بالكلام"); asst.Mind = (x, y, z, ct) => Task.FromResult(JObject.Parse("{'do':'write','parts':[{'t':'text','s':'خرج رسول الله ﷺ إلى مكة في السنة العاشرة، قال الله تعالى:'},{'t':'quran','sura':94,'from':6,'to':6,'words':''},{'t':'text','s':'، وقال ﷺ:'},{'t':'hadith','words':'لا يؤمن أحدكم حتى يحب لأخيه','end':''},{'t':'text','s':'.\\nوهذه فقرة ثانية.'}],'check':[]}"));
+    New(A, .7); int n = A.Footnotes.Count; var before = A.Content.Text; var r = Do("say", new JObject { ["q"] = "كلام للتجربة" }); T("نص وآية وحديث وحاشية وفقرتان", r["error"] == null && A.Footnotes.Count == n + 1 && A.Content.Text.Contains("﴾ [الشرح: ٦]، وقال ﷺ: «") && A.Content.Text.Contains("\rوهذه فقرة ثانية.\r"), r + Para());
+    r = Do("sayundo"); T("«تراجع» يعيد الكتاب كما كان", (string)r["do"] == "undo" && A.Content.Text == before, r + Para()); asst.Mind = null;
+  }
+  // ---------- كلود الحقيقي بحساب صاحب الجهاز: تصحيح وإملاء وسؤال، مرة واحدة لكل منها
+  static void Mind() {
+    Say("\nمع كلود"); New(A, .8); app.Selection.TypeText("ذهب الطالب الى المكتبه ليقرا الكتاب ، ثم عاد الي بيته مسرعا"); JToken r = null; long ms = Ms(() => r = Do("proof")); var e = r["edits"] as JArray ?? new JArray(); T("تصحيح فقرة: وجد " + e.Count + " أخطاء في " + ms + "ms", r["error"] == null && r["warn"]?.HasValues != true && e.Count >= 4, r + "");
+    foreach (var x in e.ToList()) Do("fix", new JObject { ["id"] = x["id"] }); T("بعد قبولها: " + Para().Trim(), Para().Contains("إلى المكتبة") && Para().Contains("الكتاب، ثم") && Para().Contains("إلى بيته"), Para());
+    New(A, .82); ms = Ms(() => r = Do("say", new JObject { ["q"] = "في السنة العاشق من الهجرة خرج رسول الله الى مكة وحط آية ان مع العسر يسرا" })); T("إملاء فيه خطأ سمع (" + ms + "ms): " + Para().Trim(), (string)r["do"] == "write" && Para().Contains("العاشرة") && Para().Contains("﴿"), r + "");
+    ms = Ms(() => r = Do("ask", new JObject { ["q"] = "من قال: العلم يؤتى ولا يأتي؟" })); T("سؤال من الشاملة (" + ms + "ms)", r["error"] == null, r + ""); Say("     " + r["items"]?.ToString(Newtonsoft.Json.Formatting.None));
+  }
+  // ---------- الواجهة نفسها: هل تظهر فوق الوورد دون أن تأخذ التركيز
+  delegate bool Each(IntPtr h, IntPtr l); [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r); [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr x);
+  static void Press(byte k) { keybd_event(k, 0, 0, UIntPtr.Zero); Thread.Sleep(40); keybd_event(k, 0, 2, UIntPtr.Zero); }
+  static Rectangle Card(uint pid) { var o = Rectangle.Empty; EnumWindows((h, _) => { Native.GetWindowThreadProcessId(h, out var p); if (p == pid && IsWindowVisible(h) && GetWindowRect(h, out var r) && r.L > -30000 && r.R - r.L > 200 && r.B - r.T > 60) o = Rectangle.FromLTRB(r.L, r.T, r.R, r.B); return true; }, IntPtr.Zero); return o; }
+  static Rectangle Wait(uint pid, bool shown, int sec) { var s = Stopwatch.StartNew(); Rectangle r; do { r = Card(pid); if (r.IsEmpty != shown) break; Thread.Sleep(100); } while (s.Elapsed.TotalSeconds < sec); return r; }
+  static void Shot(string n) { Thread.Sleep(500); var b = Screen.FromHandle((IntPtr)A.ActiveWindow.Hwnd).Bounds; using (var i = new Bitmap(b.Width, b.Height)) { using (var g = Graphics.FromImage(i)) g.CopyFromScreen(b.Location, Point.Empty, b.Size); i.Save(Path.Combine(outDir, n + ".png")); } }
+  static bool Front() { var h = (IntPtr)A.ActiveWindow.Hwnd; for (int i = 0; i < 20 && Native.GetForegroundWindow() != h; i++) { app.Activate(); A.ActiveWindow.Activate(); Native.Front(h); Thread.Sleep(150); } return Native.GetForegroundWindow() == h; }
+  static void Ui(string root) {
+    Say("\nالواجهة فوق الوورد"); var exe = Path.Combine(root, "Mueen.exe"); var was = Process.GetProcessesByName("Mueen").FirstOrDefault(); var p = was ?? Process.Start(new ProcessStartInfo(exe, "--quiet") { UseShellExecute = false }); uint id = (uint)p.Id; Thread.Sleep(was == null ? 9000 : 500); if (p.HasExited) { T("البرنامج يبقى يعمل", false, "خرج برمز " + p.ExitCode); return; }
+    if (!Card(id).IsEmpty) { Shot("0-أول-تشغيل"); Press(0x1B); Wait(id, false, 3); } New(A, .9); bool front = Front(); T("الوورد في المقدمة", front); if (!front) return;
+    foreach (var w in "وقال تعالى: ان مع العسر يسرا".Split(' ')) { app.Selection.TypeText(w + " "); Thread.Sleep(350); } var sw = Stopwatch.StartNew(); var c = Wait(id, true, 8); Shot("1-بطاقة-الآية"); T("بطاقة الآية تظهر بعد التوقف عن الكتابة (" + sw.ElapsedMilliseconds + "ms) " + c, !c.IsEmpty); T("التركيز يبقى في الوورد", Native.IsWord(Native.GetForegroundWindow()));
+    Press(0x78); c = Wait(id, true, 5); Thread.Sleep(700); Shot("2-نافذة-F9"); T("F9 يفتح النافذة وتستقبل الكتابة " + c, !c.IsEmpty && !Native.IsWord(Native.GetForegroundWindow())); Press(0x78); T("F9 مرة ثانية يغلقها", Wait(id, false, 4).IsEmpty);
+    Front(); Press(0x77); c = Wait(id, true, 5); Shot("3-بطاقة-F8"); T("F8 يفتح بطاقة الكلام " + c, !c.IsEmpty); T("والتركيز في الوورد", Native.IsWord(Native.GetForegroundWindow())); if (!c.IsEmpty) Press(0x77);
+  }
+  // ---------- نحفظ المستندين في مجلد النتيجة، ونغلق ما فتحناه نحن وحده
+  static void Close() {
+    if (app == null) return; object f = Path.Combine(outDir, "كتاب التجربة.docx"), no1 = false; if (A != null) { A.SaveAs2(ref f); A.ExportAsFixedFormat(Path.Combine(outDir, "كتاب التجربة.pdf"), Word.WdExportFormat.wdExportFormatPDF); T("حُفظ الكتاب: " + Pages(A) + " صفحة", true); A.Close(ref no1, ref no, ref no); }
+    if (B != null) B.Close(ref no1, ref no, ref no); if (app.Documents.Count == 0) ((Word._Application)app).Quit(ref no1, ref no, ref no);
+  }
+}
+}

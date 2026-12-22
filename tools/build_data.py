@@ -101,6 +101,13 @@ for bi,(b,nm) in enumerate(B):
             if q['name'] in('Al-Albani','Salim al-Hilali'):
                 g=grade(q['grade']); 
                 if not g: unk[q['grade']]+=1
-        H.append([bi,int(float(x.get('arabicnumber') or x['hadithnumber'])),t,g or ''])
+        H.append([bi,int(float(x.get('arabicnumber') or (0 if b=='muslim' else x['hadithnumber']))),t,g or ''])
+# صحيح مسلم: ما لم يذكر المصدر رقمه بترقيم عبد الباقي يأخذ رقم جاريه إن اتفقا، وإلا بقي بلا رقم (٠) ولا يُخترع
+for i,h in enumerate(H):
+    if h[1]==0:
+        a=next((H[k][1] for k in range(i-1,-1,-1) if H[k][1]),0); z=next((H[k][1] for k in range(i+1,len(H)) if H[k][1]),0)
+        h[1]=-a if a==z else 0
+for h in H: h[1]=abs(h[1])
+print('بلا رقم',sum(h[1]==0 for h in H))
 print('أحاديث',len(H),'أحكام غير مترجمة',sum(unk.values()),unk.most_common(8))
 json.dump({'books':[n for _,n in B],'rows':H},gzip.open(f'{O}/hadith.json.gz','wt',encoding='utf8',compresslevel=9),ensure_ascii=False,separators=(',',':'))

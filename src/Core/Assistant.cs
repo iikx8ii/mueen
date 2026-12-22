@@ -9,8 +9,8 @@ using Newtonsoft.Json.Linq;
 namespace Mueen {
 /// ما يراه البرنامج من الوورد. المواضع كلها داخل Para، و Base موضع أول الفقرة في المستند
 public class Snap { public string Para = "", Sel = ""; public int Base, Caret, SelStart; public bool Exact, Note; public int Story, X, Y, H; public string Doc = ""; }
-/// Note: حاشية توضع بعد هذه القطعة
-public class Piece { public string T, Note; public bool Aya; }
+/// Note: حاشية توضع بعد هذه القطعة. Cite: علامة الإحالة المخفية، على رقم الحاشية أو على النص نفسه. Ref: مصدر يُكتب بعدها
+public class Piece { public string T, Note, Cite; public bool Aya; public Ref Ref; }
 public interface IWord {
   Snap Read(bool wide); // wide: إن لم يكن هناك تحديد فالفقرة كلها، وإن كان فنص التحديد كله
   /// يستبدل النص بشرط أن يكون المستند والفقرة كلها كما قرأناها في seen، وإلا لا يلمس شيئًا ويعيد false
@@ -25,7 +25,7 @@ public partial class Assistant {
   public Suggestion Now; Snap nowSnap; readonly HashSet<string> off = new HashSet<string>(); List<Edit> edits = new List<Edit>(); Snap editSnap; CancellationTokenSource cts; volatile string status = "";
   List<JObject> verified = new List<JObject>(); Snap openSnap;
   public Assistant(string data, string prompts, string work, Settings set, IWord word) {
-    Set = set; this.word = word; quran = new Quran(System.IO.Path.Combine(data, "quran.json.gz")); det = new Detector(quran, () => hadith); claude = new Claude(prompts, work, set);
+    Set = set; this.word = word; quran = new Quran(System.IO.Path.Combine(data, "quran.json.gz")); det = new Detector(quran, () => hadith); claude = new Claude(prompts, work, set); Shelf(data, work);
     Loading = Task.Run(() => hadith = new Hadith(System.IO.Path.Combine(data, "hadith.json.gz")));
   }
   public readonly Task Loading;
@@ -37,19 +37,20 @@ public partial class Assistant {
     Now = g; nowSnap = s; var j = Card(g.Kind, g.Ws, g.We); j["typed"] = g.Typed; j["fix"] = g.Fix; j["others"] = g.Others; return j;
   }
   JObject Card(string kind, int ws, int we) => kind == "quran" ? quran.Json(ws, we, Set.Uthmani) : hadith.Json(ws, we);
-  (List<Piece>, string) Build(string kind, int ws, int we, string form, bool inNote, bool opened) {
-    var p = new List<Piece>(); string note = null;
-    if (kind == "quran") { bool full = form == "full"; if (!opened) p.Add(new Piece { T = "﴿", Aya = Set.Uthmani }); p.Add(new Piece { T = quran.Text(ws, we, Set.Uthmani, full), Aya = Set.Uthmani }); p.Add(new Piece { T = "﴾", Aya = Set.Uthmani }); p.Add(new Piece { T = " [" + quran.Ref(ws, we) + "]" }); }
-    else { p.Add(new Piece { T = "«" + (form == "full" ? hadith.Matn(ws, we) : hadith.Slice(ws, we)) + "»" }); var src = hadith.Source(ws); if (Set.Footnote && !inNote) note = src + "."; else p.Add(new Piece { T = " (" + src + ")" }); }
-    return (p, note);
+  List<Piece> Build(string kind, int ws, int we, string form) {
+    var p = new List<Piece>();
+    if (kind == "quran") { bool full = form == "full"; p.Add(new Piece { T = "﴿", Aya = Set.Uthmani }); p.Add(new Piece { T = quran.Text(ws, we, Set.Uthmani, full), Aya = Set.Uthmani }); p.Add(new Piece { T = "﴾", Aya = Set.Uthmani }); p.Add(new Piece { T = " [" + quran.Ref(ws, we) + "]" }); }
+    else { p.Add(new Piece { T = "«" + (form == "full" ? hadith.Matn(ws, we) : hadith.Slice(ws, we)) + "»" }); p[p.Count - 1].Ref = Cited(ws); }
+    return p;
   }
   /// رقم حاشية أو تعليق أو كائن داخل النص: استبداله يحذفه، فلا نستبدل
   static bool Marked(string t) => t.Any(c => c < ' ');
   static JObject Mark => Err("mark", "في هذا النص رقم حاشية أو تعليق، واستبداله يحذفه. ضع المؤشر بعده ثم أعد المحاولة.");
+  Ref Cited(int ws) { Source s; lock (lib) s = lib["h" + hadith.Book(ws)]; return new Ref { S = s, Loc = hadith.No(ws) }; }
   bool Put(Snap s, int a, int b, string kind, int ws, int we, string form) {
     // نبتلع القوس الذي كتبه بنفسه حتى لا يتكرر
     var t = s.Para; string o = kind == "quran" ? "﴿{" : "«\"", c = kind == "quran" ? "﴾}" : "»\""; int x = a; while (x > 0 && t[x - 1] == ' ') x--; if (x > 0 && o.IndexOf(t[x - 1]) >= 0 && (t[x - 1] != '"' || t.Take(x - 1).Count(q => q == '"') % 2 == 0)) { a = x - 1; int y = b; while (y < t.Length && t[y] == ' ') y++; if (y < t.Length && c.IndexOf(t[y]) >= 0) b = y + 1; }
-    var (p, n) = Build(kind, ws, we, form, s.Note, false); return word.Replace(s, s.Base + a, s.Base + b, t.Substring(a, b - a), p, n, kind == "quran" ? "إدراج آية" : "إدراج حديث");
+    return Place(s, s.Base + a, s.Base + b, t.Substring(a, b - a), Build(kind, ws, we, form), kind == "quran" ? "إدراج آية" : "إدراج حديث");
   }
   // ---------- أوامر الواجهة
   public async Task<JToken> Do(string op, JObject a) {
@@ -73,32 +74,33 @@ public partial class Assistant {
       case "cancel": cts?.Cancel(); return Ok;
       case "proof": return await Proof();
       case "fix": return Fix((string)a["id"]);
-      case "set": { foreach (var p in a) { var f = typeof(Settings).GetField(p.Key); if (f != null && p.Key != "ShamelaUrl") f.SetValue(Set, p.Value.ToObject(f.FieldType)); } Set.Save(); return JObject.FromObject(Set); }
+      case "set": { foreach (var p in a) { var f = typeof(Settings).GetField(p.Key); if (f != null && p.Key != "ShamelaUrl" && !(p.Key == "Style" && !Refs.Styles.Contains((string)p.Value))) f.SetValue(Set, p.Value.ToObject(f.FieldType)); } Set.Save(); return JObject.FromObject(Set); }
       case "say": return await Say(((string)a["q"] ?? "").Trim(), (string)a["q2"] ?? "");
       case "sayagain": return Write();
       case "sayraw": pieces = new List<Piece> { new Piece { T = said } }; report = new JArray(); return Write();
       case "sayundo": return Undo();
       case "claude": return new JObject { ["state"] = await claude.Status() };
-      default: return Err("op", op);
+      default: return await Desk(op, a) ?? Err("op", op);
     }
   }
+  Ref Cited(JObject v) { Source s; lock (lib) if (!lib.TryGetValue((string)v["sid"] ?? "", out s)) s = null; return new Ref { S = s ?? Known((string)v["src"], "", ""), Loc = s == null ? "" : (string)v["loc"] ?? "" }; }
   JToken Insert(JObject a) {
+    if ((string)a["type"] == "mine") return InsertMine((int)a["k"]);
     var s = word.Read(false); if (s == null) return Err("word", "افتح مستندًا في الوورد أولًا."); if (!s.Exact) return Err("field", "هذه الفقرة فيها حقول تمنع الإدراج الآمن. ضع المؤشر في فقرة أخرى.");
     string kind = (string)a["type"]; bool ok; int from = s.Caret, to = s.Caret;
     if (s.Sel != "" && s.Sel.IndexOf('\r') < 0) { // حدّد نصًا: نستبدل منه ما يطابق اختياره وحده، وإن لم يطابقه شيء أدخلنا بعده
       from = to = s.SelStart + s.Sel.TrimEnd().Length;
       if (kind != "quote" && openSnap != null && s.Sel == openSnap.Sel && s.SelStart == openSnap.SelStart) { var k = Ar.Tokens(s.Sel); int w0 = (int)a["ws"], w1 = (int)a["we"]; var h = (kind == "quran" ? quran.M : hadith.M).Search(k.Select(z => z.N).ToList(), 40).FirstOrDefault(z => z.Ds <= w1 && z.De >= w0 && z.M >= 2 && z.Errs <= z.M / 3); if (h != null) { from = s.SelStart + k[h.Qs].S; to = s.SelStart + k[h.Qe].E; if (Marked(s.Para.Substring(from, to - from))) return Mark; } }
     }
-    if (kind == "quote") { int i = (int)a["i"]; if (i < 0 || i >= verified.Count) return Moved; var v = verified[i]; var src = (string)v["src"]; var p = new List<Piece> { new Piece { T = "«" + v["text"] + "»" } }; string n = null; if (Set.Footnote && !s.Note) n = src + "."; else p.Add(new Piece { T = " (" + src + ")" });
-      ok = word.Replace(s, s.Base + from, s.Base + from, "", p, n, "إدراج مقولة"); }
-    else { int ws = (int)a["ws"], we = (int)a["we"]; if (from == to) { var (p, n) = Build(kind, ws, we, (string)a["form"], s.Note, false); ok = word.Replace(s, s.Base + from, s.Base + to, "", p, n, kind == "quran" ? "إدراج آية" : "إدراج حديث"); } else ok = Put(s, from, to, kind, ws, we, (string)a["form"]); }
+    if (kind == "quote") { int i = (int)a["i"]; if (i < 0 || i >= verified.Count) return Moved; var v = verified[i]; ok = Place(s, s.Base + from, s.Base + from, "", new[] { new Piece { T = "«" + v["text"] + "»", Ref = Cited(v) } }, "إدراج مقولة"); }
+    else { int ws = (int)a["ws"], we = (int)a["we"]; if (from == to) ok = Place(s, s.Base + from, s.Base + to, "", Build(kind, ws, we, (string)a["form"]), kind == "quran" ? "إدراج آية" : "إدراج حديث"); else ok = Put(s, from, to, kind, ws, we, (string)a["form"]); }
     word.Focus(); return ok ? Ok : Moved;
   }
   // ---------- السؤال: كلود يبحث، والبرنامج يتحقق
   static string Plain(string s) => string.Concat(Ar.Tokens(Regex.Replace(s, "\\(\\s*[٠-٩0-9]+\\s*\\)", " ")).Select(t => t.N));
   static string Strings(JToken t) { if (t is JValue v) return v.Type == JTokenType.String ? (string)v + "\n" : ""; return string.Concat(t.Children().Select(Strings)); }
   async Task<JToken> Ask(string q) {
-    if (q == "") return Err("empty", "اكتب سؤالك أو اضغط المايك وتكلم."); cts?.Cancel(); var my = cts = new CancellationTokenSource(); status = "أفهم السؤال"; verified = new List<JObject>();
+    if (q == "") return Err("empty", "اكتب سؤالك أو اضغط المايك وتكلم."); cts?.Cancel(); var my = cts = new CancellationTokenSource(); status = "أفهم السؤال";
     try { return await Dig(q, my.Token); } finally { if (cts == my) status = ""; }
   }
   Hit Known(string w, double part) { int n = Ar.Tokens(w).Count; return n < 3 ? null : hadith.M.Search(Ar.Tokens(w).Select(x => x.N).ToList(), 24).Where(h => h.M >= Math.Ceiling(n * part)).OrderByDescending(h => Math.Round(h.Score)).ThenBy(hadith.Rank).FirstOrDefault(); }
@@ -111,7 +113,7 @@ public partial class Assistant {
         case "quote": { var x = ((string)it["text"] ?? "").Trim(); var k = Plain(x); if (k.Length < 8 || !proof.Any(e => e.Contains(k))) { dropped++; break; } // لا يطابق ما في الكتاب حرفًا
           string bk = (string)it["book"] ?? "", au = (string)it["author"] ?? "", pg = (string)it["page"] ?? ""; if (bk == "" || !proof.Any(e => e.Contains(Plain(bk)))) { dropped++; break; }
           pg = Regex.Replace(pg, "\\s", ""); if (!ev.Any(e => Regex.Replace(e, "\\s", "").Contains(pg))) pg = ""; x = Regex.Replace(x, "\\s*\\(\\s*[٠-٩0-9]+\\s*\\)", "").Trim('«', '»', ' '); x = Regex.Replace(x, "\\s+", " "); var url = (string)it["url"] ?? ""; if (!ev.Any(e => url != "" && e.Contains(url))) url = "";
-          var src = bk + (au != "" && !bk.Contains(au) ? "، " + au : "") + (pg != "" ? "، " + (pg.Contains("/") ? "" : "ص ") + Regex.Replace(pg, "[0-9]", m => Ar.Num(m.Value[0] - '0')) : ""); var v = new JObject { ["type"] = "quote", ["i"] = verified.Count, ["text"] = x, ["who"] = it["who"], ["src"] = src, ["url"] = url }; verified.Add(v); outp.Add(v); break; }
+          outp.Add(Quoted(x, (string)it["who"], Known(bk, au, url), Refs.Page(pg), url)); break; }
         case "answer": if (!string.IsNullOrWhiteSpace((string)it["text"])) outp.Add(new JObject { ["type"] = "answer", ["text"] = it["text"], ["src"] = it["source"], ["url"] = Regex.IsMatch((string)it["url"] ?? "", "^https?://") ? it["url"] : "" }); break;
       }
       return new JObject { ["items"] = outp, ["note"] = outp.Count > 0 ? (string)r["note"] ?? "" : "", ["dropped"] = dropped };

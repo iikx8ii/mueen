@@ -62,10 +62,12 @@ public class Detector {
   public static string Strict(string s) => Regex.Replace(s, "[^ء-غف-يٱ]", "");
   static string Flat(string s) => Regex.Replace(s.Normalize(System.Text.NormalizationForm.FormC), "[\\sۖۗۘۙۚۛۜ۝٠-٩()\"،.]", "");
   /// آيات منقولة داخل نص: مواضعها، ومع كل موضع فيه خطأ صوابه
-  public List<Suggestion> Verses(string text) {
+  /// many: كتاب كامل. لا نفتش بدقة إلا حيث توجد ثلاث كلمات متتالية من القرآن، أو قوس أو تمهيد
+  public List<Suggestion> Verses(string text, bool many = false) {
     var t = Ar.Tokens(text); var r = new List<Suggestion>(); int i = 0;
     while (i < t.Count) {
       var w = t.Skip(i).Take(40).ToList(); if (w.Count < 4) break;
+      if (many && !q.Trace(w) && text.IndexOf('﴿', w[0].S, w[w.Count - 1].E - w[0].S) < 0 && !w.Any(x => x.N == "تعالي" || x.N == "سبحانه" || x.N == "قوله")) { i += Math.Max(1, w.Count - 6); continue; }
       var best = q.M.Search(w.Select(x => x.N).ToList(), 4).Where(x => x.M >= 5 && x.Info >= 24 && x.Errs <= x.M / 4 || x.M >= 3 && x.Errs <= 1 && Inside(text, w[x.Qs].S)).OrderBy(x => x.Qs).ThenByDescending(x => x.Score).FirstOrDefault();
       if (best == null) { i += Math.Max(1, w.Count > 20 ? 20 : w.Count); continue; }
       int s = w[best.Qs].S, e = w[best.Qe].E; r.Add(new Suggestion { Kind = "quran", Start = s, End = e, Typed = text.Substring(s, e - s), Ws = best.Ds, We = best.De, Fix = Strict(text.Substring(s, e - s)) is string z && z != Strict(q.Text(best.Ds, best.De, false, false)) && z != Strict(q.Text(best.Ds, best.De, true, false)) }); i += best.Qe + 1;

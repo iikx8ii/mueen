@@ -34,6 +34,14 @@ public class Quran {
     return Regex.Replace(sb.ToString(), " (?=[ۖۗۘۙۚۛۜ])", ""); // علامة الوقف تلتصق بكلمتها كما في طبعة المجمع
   }
   public string Ref(int ws, int we) { var a = ayat[At(ws)]; var b = ayat[At(we)]; return Names[a.S - 1] + ": " + Ar.Num(a.A) + (b.A != a.A ? "-" + Ar.Num(b.A) : ""); }
+  HashSet<string> trio; readonly object gate = new object();
+  /// هل في الكلمات ثلاث متتالية وردت في القرآن؟ فحص سريع قبل البحث الدقيق
+  public bool Trace(List<Tok> w) {
+    lock (gate) if (trio == null) { var s = new HashSet<string>(); foreach (var a in ayat) { var k = a.Pi.Select(i => Ar.Norm(a.P[i])).ToList(); for (int i = 0; i + 2 < k.Count; i++) s.Add(k[i] + " " + k[i + 1] + " " + k[i + 2]); } trio = s; }
+    for (int i = 0; i + 2 < w.Count; i++) if (trio.Contains(w[i].N + " " + w[i + 1].N + " " + w[i + 2].N)) return true; return false;
+  }
+  /// رقم السورة من اسمها، أو ٠
+  public int Sura(string name) { var n = Ar.Norm(name); int i = Array.FindIndex(Names, x => { var m = Ar.Norm(x); return m == n || m == "ال" + n; }); return i >= 0 ? i + 1 : n == "براءه" ? 9 : n == "المومن" ? 40 : n == "الاسراء" || n == "بني اسراءيل" ? 17 : n == "الدهر" ? 76 : n == "تبت" || n == "اللهب" ? 111 : 0; }
   public bool Whole(int ws, int we) { var b = ayat[At(we)]; return ayat[At(ws)].W0 == ws && b.W0 + b.Pi.Length - 1 == we; }
   public JObject Json(int ws, int we, bool uthmani) { var a = ayat[At(ws)]; var b = ayat[At(we)]; bool whole = Whole(ws, we);
     return new JObject { ["type"] = "quran", ["ws"] = ws, ["we"] = we, ["sura"] = Names[a.S - 1], ["s"] = a.S, ["from"] = a.A, ["to"] = b.A, ["ref"] = Ref(ws, we), ["text"] = Text(ws, we, uthmani, true), ["part"] = whole ? null : Text(ws, we, uthmani, false) }; }
@@ -65,7 +73,8 @@ public class Hadith {
   }
   public int Last(int ws) { var h = all[M.DocOf(ws)]; return h.W0 + K(h).Count - 1; }
   static string Clean(string t) => Regex.Replace(t.Replace("\"", ""), " {2,}", " ").Trim(' ', '.', '،', ':', '-', '؛');
-  public string Source(int ws) { var h = all[M.DocOf(ws)]; return books[h.B] + "، رقم (" + Ar.Num(h.N) + ")"; }
+  public string Source(int ws) { var h = all[M.DocOf(ws)]; return books[h.B] + (h.N == 0 ? "" : "، رقم (" + Ar.Num(h.N) + ")"); } // ٠: لم يذكر المصدر رقمه
+  public int Book(int ws) => all[M.DocOf(ws)].B; public string No(int ws) { var n = all[M.DocOf(ws)].N; return n == 0 ? "" : "n" + Ar.Num(n); }
   /// للعرض فقط ولا يُكتب في الكتاب: المصدر يختصر الأحكام المركبة، مثل «صحيح دون قوله كذا»، إلى كلمة واحدة
   public string Grade(int ws) { var h = all[M.DocOf(ws)]; if (h.B < 2) return ""; if (h.G == "") return ""; return (h.B == 6 ? "خلاصة حكم سليم الهلالي: " : "خلاصة حكم الألباني: ") + h.G; }
   public bool Weak(int ws) { var h = all[M.DocOf(ws)]; return new[] { "ضعيف", "موضوع", "منكر", "شاذ", "باطل" }.Any(h.G.Contains); }
