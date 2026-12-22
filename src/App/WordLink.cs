@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using Word = Microsoft.Office.Interop.Word;
 namespace Mueen {
 /// القراءة من الوورد والكتابة فيه. تعمل كلها على خيط واحد عبر run
-public class WordLink : IWord, IBook {
+public class WordLink : IWord, IBook, ISheet {
   readonly Func<Word.Application> get; readonly Func<Func<object>, object> run; public Action OnFocus;
   public WordLink(Func<Word.Application> get, Func<Func<object>, object> run) { this.get = get; this.run = run; }
   T On<T>(Func<Word.Application, T> f, T none) => (T)run(() => {

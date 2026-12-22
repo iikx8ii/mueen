@@ -1,0 +1,12 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>جولة مُعين</title><link rel="stylesheet" href="app.css"><body><div class="chip tour" id="c"><div class="band"><span id="h"></span><div class="bar1" id="p" aria-hidden="true"></div></div><div class="t" id="b" aria-live="polite"></div></div>
+<script type="module">
+import{call,el,icon,zoom}from'./lib.js';
+const $=id=>document.getElementById(id),c=$('c');const x=el('button',{class:'x','aria-label':'أوقف الجولة',title:'أوقف الجولة'},icon.x());$('p').after(x);x.onclick=()=>{c.inert=true;call('tourstop',{close:true})};
+window.ontour=async d=>{
+  if(d.state==='off')return;zoom(d.size??1);c.inert=false;$('h').textContent=d.title;$('p').replaceChildren(...(d.step>0&&d.step<7?Array.from({length:d.of},(_,i)=>el('i',{class:i<d.step?'on':''})):[]));
+  const act=(op,a)=>()=>{c.inert=true;call(op,a)};
+  $('b').replaceChildren(el('div',{},d.text),d.state==='wait'?el('div',{class:'wait'},el('i'),el('span',{},'أعمل الآن…')):el('div',{class:'acts'},el('button',{class:'go',onclick:act(d.state==='error'?'tourstop':'tournext')},d.go),d.alt&&el('button',{class:'alt',onclick:act('tourstop')},d.alt)));
+  await document.fonts.ready;c.style.height='auto';const h=c.offsetHeight;c.style.height='';call('resize',{h:h+2});
+};
+if(!(window.chrome&&chrome.webview))window.ontour(JSON.parse(new URLSearchParams(location.search).get('d')||'{}'));else call('ready');
+</script></body></html>

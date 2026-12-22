@@ -23,6 +23,11 @@ class WebForm : Form {
       Web.CoreWebView2?.PostWebMessageAsJson(new JObject { ["id"] = m["id"], ["r"] = r ?? new JObject() }.ToString(Newtonsoft.Json.Formatting.None)); };
     c.Navigate("https://" + Host + "/" + page); if (await Task.WhenAny(ready.Task, Task.Delay(60000)) != ready.Task) throw new TimeoutException(page);
   }
+  /// النافذة المخفية لا تأخذ من الجهاز إلا القليل، وتنام إن كانت كبيرة
+  protected override async void OnVisibleChanged(EventArgs e) {
+    base.OnVisibleChanged(e); var c = Web.CoreWebView2; if (c == null) return; try { c.MemoryUsageTargetLevel = Visible ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low; if (Visible) { if (c.IsSuspended) c.Resume(); return; } if (!Sleeps) return; await Task.Delay(4000); if (!Visible && !IsDisposed) await c.TrySuspendAsync(); } catch (Exception x) when (x is NotImplementedException || x is InvalidOperationException || x is System.Runtime.InteropServices.COMException) { }
+  }
+  public bool Sleeps;
   public void Send(string ev, JToken d) => Web.CoreWebView2?.PostWebMessageAsJson(new JObject { ["event"] = ev, ["data"] = d }.ToString(Newtonsoft.Json.Formatting.None));
   /// تحت سطر الكتابة، أو فوقه إن لم يتسع المكان
   void Fit(int h) {

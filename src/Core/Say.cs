@@ -10,6 +10,7 @@ namespace Mueen {
 public partial class Assistant {
   string said = "", second = ""; List<Piece> pieces; JArray report = new JArray(); Snap wrote;
   public Func<string, string, string, CancellationToken, Task<JObject>> Mind; // للاختبار دون كلود
+  public Func<Task<string>> Login; // كذلك
   async Task<JToken> Say(string q, string q2) {
     pieces = null; report = new JArray(); said = q; second = q2; if (Ar.Tokens(q).Count == 0) return Err("quiet", "لم أسمع كلامًا. قرّب المايك وأعد المحاولة.");
     cts?.Cancel(); var my = cts = new CancellationTokenSource(); status = "أفهم كلامك";

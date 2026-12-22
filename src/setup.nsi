@@ -1,6 +1,7 @@
 Unicode true
 !include MUI2.nsh
 !include x64.nsh
+!include LogicLib.nsh
 Name "مُعين"
 OutFile "..\dist\Mueen-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Mueen"
@@ -25,6 +26,7 @@ Section
   nsExec::Exec 'taskkill /F /IM Mueen.exe'
   Sleep 1200
   SetOutPath "$INSTDIR"
+  Delete "$INSTDIR\link.ps1"
   File /r /x *.pdb /x *.Wpf.dll "App\bin\Release\net48\win-x64\*.*"
   SetOutPath "$LOCALAPPDATA\Microsoft\Windows\Fonts"
   SetOverwrite off ; الخط قد يكون مفتوحًا في الوورد عند التحديث
@@ -41,6 +43,9 @@ Section
   WriteRegStr HKCU "${UN}" "DisplayName" "مُعين"
   WriteRegStr HKCU "${UN}" "DisplayIcon" "$INSTDIR\Mueen.exe"
   WriteRegStr HKCU "${UN}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  ${If} ${Silent} ; تحديث من داخل مُعين: يعود إلى العمل بهدوء
+    Exec '"$INSTDIR\Mueen.exe" --quiet'
+  ${EndIf}
 SectionEnd
 Section Uninstall
   nsExec::Exec 'taskkill /F /IM Mueen.exe'

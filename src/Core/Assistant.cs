@@ -79,7 +79,7 @@ public partial class Assistant {
       case "sayagain": return Write();
       case "sayraw": pieces = new List<Piece> { new Piece { T = said } }; report = new JArray(); return Write();
       case "sayundo": return Undo();
-      case "claude": return new JObject { ["state"] = await claude.Status() };
+      case "claude": return new JObject { ["state"] = await (Login ?? claude.Status)() };
       default: return await Desk(op, a) ?? Err("op", op);
     }
   }

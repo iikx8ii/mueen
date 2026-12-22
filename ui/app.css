@@ -54,8 +54,8 @@ header{background:var(--lapis);color:#fff;flex:none;padding:.3rem .5rem 0 .4rem;
 .bar button{-webkit-app-region:no-drag;app-region:no-drag}
 .bar h1{font-size:1.3rem;font-weight:700;line-height:1.9;flex:1;color:var(--leaf)}
 header .x{color:var(--sky)}#gear{display:flex;align-items:center;gap:.4rem;width:auto;padding-inline:.7rem;font-size:.95rem}header .x:hover{background:var(--deep);color:#fff}
-nav{display:grid;grid-template-columns:repeat(4,1fr);margin-inline:-.5rem .2rem}
-nav button{padding:.4rem 0 .55rem;min-height:2.9rem;font-size:1.05rem;line-height:1.6;font-weight:500;color:var(--sky);display:flex;align-items:center;justify-content:center;gap:.45rem;border-bottom:4px solid transparent;border-radius:.5rem .5rem 0 0}
+nav{display:grid;grid-template-columns:repeat(5,1fr);margin-inline:-.5rem .2rem}
+nav button{padding:.4rem 0 .55rem;min-height:2.9rem;font-size:1.05rem;line-height:1.6;font-weight:500;color:var(--sky);display:flex;align-items:center;justify-content:center;gap:.35rem;border-bottom:4px solid transparent;border-radius:.5rem .5rem 0 0}
 nav svg{width:1.45rem;height:1.45rem}
 nav button:hover{background:var(--deep)}
 nav button[aria-selected=true]{color:var(--leaf);font-weight:700;border-color:var(--gold)}
@@ -113,3 +113,19 @@ main{flex:1;overflow:auto;padding:1rem 1.1rem 1.2rem;scrollbar-color:#a9b7cf tra
 .voice ul{list-style:none;padding:0;text-align:start;display:flex;flex-direction:column;gap:.35rem}
 .voice li b{font-weight:600}.voice li .alt{min-height:2.2rem;padding:.15rem .8rem;margin-inline-start:.6rem}
 .voice .look{border-inline-start:4px solid var(--gold);padding-inline-start:.7rem}
+/* كتابي */
+.menu .row{padding:.85rem 0;min-height:4.4rem}.menu .row>svg{width:1.3rem;height:1.3rem;color:var(--edge);flex:none;transform:scaleX(-1)}.menu .row:hover span{color:var(--lapis)}.menu .row span{flex:1;font-weight:600}.menu .row small{font-weight:400}
+.head{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem}.head .x{margin-inline-start:-.6rem}.head h2{flex:1}
+.pick{display:grid;grid-template-columns:repeat(3,1fr);gap:.4rem;margin:.6rem 0 .8rem}
+.pick button{background:var(--wash);border:2px solid transparent;border-radius:.6rem;padding:.45rem .3rem;min-height:2.9rem;font-weight:500}.pick button:hover{background:var(--press)}.pick button[aria-pressed=true]{border-color:var(--lapis);background:#fff;color:var(--lapis);font-weight:700}
+.look1{border-inline-start:4px solid var(--gold);padding-inline-start:.9rem;margin-bottom:.7rem}.look1 .plain{font-size:1.2rem;line-height:1.8}
+.src{display:flex;gap:.7rem;align-items:flex-start;padding:.7rem 0;border-bottom:1px solid var(--line)}.src>div{flex:1;font-family:Naskh,serif;font-size:1.15rem;line-height:1.75}.src .alt{flex:none}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:.7rem .8rem;margin-top:.4rem}.form label{font-weight:500;font-size:.95rem}.form .w{grid-column:1/-1}
+.form input,.code input{width:100%;height:2.9rem;border:2px solid var(--edge);border-radius:.6rem;background:#fff;padding:.3rem .75rem;user-select:text;font-size:1rem}.form input:focus,.code input:focus{outline:0;border-color:var(--lapis);box-shadow:0 0 0 3px var(--leaf)}
+.under{margin-top:.8rem;border-inline-start:4px solid var(--line);padding-inline-start:.9rem}.under .item:first-child{padding-top:.2rem}.verse .under{text-align:start}
+.offer{display:flex;align-items:center;gap:.7rem;background:var(--leaf);margin:-1rem -1.1rem 1rem;padding:.55rem 1.1rem}.offer span{flex:1;font-weight:500}.offer .go{min-height:2.6rem}.offer .x{color:var(--deep)}
+.steps{list-style:none;padding:0}.steps li{padding:.85rem 0;border-bottom:1px solid var(--line)}.steps li:last-child{border:0}.steps b{font-weight:600;display:block}
+.code{display:flex;gap:.5rem;margin-top:.5rem}.code input{flex:1;direction:ltr}
+kbd{font:600 .95rem Readex,sans-serif;background:var(--wash);border:1px solid var(--edge);border-bottom-width:3px;border-radius:.4rem;padding:0 .5rem;direction:ltr;unicode-bidi:isolate;white-space:nowrap}
+/* الجولة */
+.tour .t{text-align:start;padding-block:.8rem 1rem}.tour .acts{justify-content:flex-start}.tour .bar1{display:flex;gap:.35rem;margin-inline-end:.8rem}.tour .bar1 i{width:1.1rem;height:.35rem;border-radius:1rem;background:#5a74a5}.tour .bar1 i.on{background:var(--gold)}
