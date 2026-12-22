@@ -103,3 +103,13 @@ main{flex:1;overflow:auto;padding:1rem 1.1rem 1.2rem;scrollbar-color:#a9b7cf tra
 .seg{display:flex;background:var(--wash);border-radius:.6rem;padding:.2rem;flex:none}
 .seg button{padding:.3rem .85rem;border-radius:.45rem}.seg button[aria-pressed=true]{background:var(--lapis);color:#fff;font-weight:600}
 @media (prefers-reduced-motion:reduce){*{animation-duration:3s!important;transition:none!important}}
+/* الكتابة بالكلام */
+.voice .t{display:flex;flex-direction:column;gap:.5rem;padding-block:.8rem 1rem}.voice .acts{margin-top:.2rem}
+.wave{display:flex;align-items:center;justify-content:center;gap:4px;height:3rem;direction:ltr}
+.wave i{width:4px;height:100%;border-radius:2px;background:var(--gold);transform:scaleY(.06);transition:transform .09s linear}
+.wave+.live{min-height:4.7rem}
+.live{font-family:Naskh,serif;font-size:1.3rem;line-height:1.8;max-height:7.2rem;overflow:auto;text-align:start;user-select:text}
+.live.hint{color:var(--soft);text-align:center}
+.voice ul{list-style:none;padding:0;text-align:start;display:flex;flex-direction:column;gap:.35rem}
+.voice li b{font-weight:600}.voice li .alt{min-height:2.2rem;padding:.15rem .8rem;margin-inline-start:.6rem}
+.voice .look{border-inline-start:4px solid var(--gold);padding-inline-start:.7rem}

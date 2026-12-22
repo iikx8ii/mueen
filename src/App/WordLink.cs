@@ -35,10 +35,13 @@ public class WordLink : IWord {
       var text = string.Concat(pieces.Select(p => p.T)); if (start == end) r.InsertAfter(text); else r.Text = text; wrote = true; int stop = start + text.Length, at = start;
       if (text.Length > 0) { r.SetRange(start, stop); r.Select(); a.Selection.RtlRun(); }
       foreach (var p in pieces) { if (p.Aya) { r.SetRange(at, at + p.T.Length); r.Font.Name = "Amiri Quran"; r.Font.NameBi = "Amiri Quran"; } at += p.T.Length; }
-      int extra = 0; if (footnote != null) { r.SetRange(stop, stop); object miss = Type.Missing, ft = footnote; var f = doc.Footnotes.Add(r, ref miss, ref ft); f.Range.ParagraphFormat.ReadingOrder = Word.WdReadingOrder.wdReadingOrderRtl; extra = 1; }
+      int extra = 0; at = stop; for (int i = pieces.Count - 1; i >= 0; at -= pieces[i--].T.Length) { // من الآخر إلى الأول حتى لا تتحرك المواضع
+        var note = pieces[i].Note ?? (i == pieces.Count - 1 ? footnote : null); if (note == null) continue;
+        r.SetRange(at, at); object miss = Type.Missing, ft = note; var f = doc.Footnotes.Add(r, ref miss, ref ft); f.Range.ParagraphFormat.ReadingOrder = Word.WdReadingOrder.wdReadingOrderRtl; extra++; }
       int c = caret > end ? caret + stop - end + extra : stop + extra; a.Selection.SetRange(c, c); return ok = true;
     } finally { undo.EndCustomRecord(); if (wrote && !ok) { object one = 1; doc.Undo(ref one); } if (track) doc.TrackRevisions = true; } // إما أن يكتمل الإدراج كله أو يعود النص كما كان
   }, false);
+  public bool Undo(Snap after) => On(a => { var n = Read(a, false); if (n.Doc != after.Doc || n.Story != after.Story || n.Base != after.Base || n.Para != after.Para) return false; object one = 1; return a.ActiveDocument.Undo(ref one); }, false);
   public void Focus() { On(a => { a.ActiveWindow.Activate(); return true; }, false); OnFocus?.Invoke(); }
 }
 }

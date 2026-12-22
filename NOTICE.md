@@ -10,7 +10,9 @@
 | `data/hadith.json.gz` | https://github.com/fawazahmed0/hadith-api | Unlicense |
 | `fonts/AmiriQuran.ttf`, `ui/fonts/amiri*` | The Amiri Project, https://github.com/aliftype/amiri | SIL OFL 1.1 (`fonts/OFL.txt`) |
 | `ui/fonts/readex-pro*` | Readex Pro, https://github.com/ThomasJockin/readexpro | SIL OFL 1.1 |
-| WebView2, Newtonsoft.Json, Word interop | NuGet | تُنزَّل وقت البناء ولا توجد هنا / restored at build time |
+| `data/silero_vad.onnx` | Silero VAD, https://github.com/snakers4/silero-vad | MIT |
+| نماذج السماعة | Whisper large-v3-turbo (OpenAI, MIT)، وstreaming-zipformer ([PengChengStarling](https://github.com/yangb05/PengChengStarling))، من إصدارات [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | لا توجد هنا، ويُنزّلها البرنامج عند أول استعمال. لا تذكر حزمة zipformer رخصة للنموذج نفسه |
+| sherpa-onnx (Apache-2.0)، NAudio (MIT)، WebView2، Newtonsoft.Json، Word interop | NuGet | تُنزَّل وقت البناء ولا توجد هنا / restored at build time |
 
 البحث في المكتبة الشاملة يتم عبر خدمة خارجية (qurangallery.com) لا تتبع هذا المشروع، ولها حدود استعمال.
 مُعين ليس تابعًا لمايكروسوفت ولا لأنثروبيك ولا للمكتبة الشاملة ولا للدرر السنية.

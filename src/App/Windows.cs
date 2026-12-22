@@ -35,9 +35,9 @@ class WebForm : Form {
   protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); int round = 2; try { DwmSetWindowAttribute(Handle, 33, ref round, 4); } catch (TypeLoadException) { } } // لا أثر له في ويندوز ١٠
   protected override void OnFormClosing(FormClosingEventArgs e) { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } base.OnFormClosing(e); }
 }
-/// بطاقة الاقتراح: لا تأخذ التركيز من الوورد أبدًا
+/// بطاقة الاقتراح وبطاقة الكلام: لا تأخذ التركيز من الوورد أبدًا
 class ChipForm : WebForm {
-  public ChipForm(Func<WebForm, string, JObject, Task<JToken>> h) : base("chip.html", 520, h) { }
+  public ChipForm(string page, Func<WebForm, string, JObject, Task<JToken>> h) : base(page, 520, h) { }
   protected override bool ShowWithoutActivation => true;
   protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80; return p; } } // NOACTIVATE | TOOLWINDOW
   protected override void WndProc(ref Message m) { if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; } base.WndProc(ref m); } // MA_NOACTIVATE

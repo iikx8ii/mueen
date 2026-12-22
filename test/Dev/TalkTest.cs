@@ -1,0 +1,38 @@
+using System; using System.Collections.Generic; using System.Linq; using System.Net; using System.Text; using System.Threading; using System.Threading.Tasks; using Newtonsoft.Json.Linq; using Mueen; using Word = Microsoft.Office.Interop.Word;
+/// مايك من ملف، بسرعة الكلام الحقيقية
+class FileMic : IMic { public string F; volatile int run; public void Start(Action<float[]> feed) { if (F == "none") throw new MicError("لا يوجد مايك موصول بهذا الجهاز."); int me = ++run; var x = F == "mute" ? new float[160000] : EarTest.Wav(F).Concat(new float[16000 * 60]).ToArray(); Task.Run(async () => { for (int i = 0; i < x.Length && me == run; i += 1600) { feed(x.Skip(i).Take(1600).ToArray()); await Task.Delay(100); } }); } public void Stop() => run++; }
+static class TalkTest {
+  public static Talker T; static FileMic mic = new(); static readonly List<HttpListenerContext> live = new();
+  public static JToken Pick(string f) { mic.F = f; return new JObject(); }
+  public static void Events(HttpListenerContext c) { c.Response.ContentType = "text/event-stream"; lock (live) live.Add(c); Emit(false, "hi", null); }
+  static void Emit(bool p, string ev, JToken d) { var b = Encoding.UTF8.GetBytes("data: " + new JObject { ["panel"] = p, ["ev"] = ev, ["d"] = d }.ToString(Newtonsoft.Json.Formatting.None) + "\n\n"); lock (live) live.RemoveAll(c => { try { c.Response.OutputStream.Write(b); c.Response.OutputStream.Flush(); return false; } catch (Exception) { return true; } }); }
+  public static void Wire(Assistant s, string root, string models) { var m = new EarModel(models); var e = new Ear(m, root + "/data/silero_vad.onnx"); e.Warm(); T = new Talker(e, m, mic, s.Do) { Send = Emit, Open = d => Emit(false, "open_", d) }; }
+  public static int Run(Assistant s, FakeWord w, Func<IWord, Assistant> mk) {
+    int bad = 0; void T(string n, bool ok, string d = "") { Console.WriteLine((ok ? "  نجح  " : "**فشل** ") + n + (ok ? "" : " <<" + d + ">>")); if (!ok) bad++; }
+    JObject Tx(string t) => new() { ["t"] = "text", ["s"] = t }; JObject Q(int a, int f, int t, string words = "") => new() { ["t"] = "quran", ["sura"] = a, ["from"] = f, ["to"] = t, ["words"] = words }; JObject H(string x, string end = "") => new() { ["t"] = "hadith", ["words"] = x, ["end"] = end };
+    JObject Go(Assistant s, string said, params JObject[] parts) { s.Mind = (a, b, c, d) => Task.FromResult(new JObject { ["do"] = "write", ["parts"] = new JArray(parts), ["check"] = new JArray() }); return (JObject)s.Do("say", new() { ["q"] = said }).Result; }
+    void Doc(string t) { w.Set(t); w.Notes.Clear(); }
+    Doc("قال المؤلف رحمه الله.|"); var r = Go(s, "كلام", Tx("وقد أمر الله بالصبر، فقال تعالى:"), Q(94, 6, 6), Tx("، وقال رسول الله ﷺ:"), H("لا يؤمن أحدكم حتى يحب لأخيه"), Tx("، وهذا أصل عظيم."));
+    T("نص وآية وحديث في إدراج واحد", w.Doc.StartsWith("قال المؤلف رحمه الله. وقد أمر الله بالصبر، فقال تعالى: ﴿", StringComparison.Ordinal) && w.Doc.Contains("﴾ [الشرح: ٦]، وقال رسول الله ﷺ: «") && w.Doc.EndsWith("»¹، وهذا أصل عظيم.") && w.Notes.Single() == "صحيح البخاري، رقم (١٣).", w.Doc + string.Join("|", w.Notes));
+    var full = w.Doc; T("تراجع يعيد النص كما كان", (string)s.Do("sayundo", new()).Result["do"] == "undo" && w.Doc == "قال المؤلف رحمه الله.", w.Doc);
+    Doc("أ|"); Go(s, "كلام", Tx("نص.")); w.Doc += " كتب بعده"; w.Caret = w.Doc.Length; T("لا يتراجع إن كتب بعده", s.Do("sayundo", new()).Result["error"] != null && w.Doc.EndsWith("كتب بعده"), w.Doc);
+    Doc("|"); r = Go(s, "كلام", Tx("قال رسول الله ﷺ:"), H("حديث لا وجود له البتة في كتاب")); T("حديث غير موجود: علامة ظاهرة لا نص مخترع", w.Doc.Contains("[يُراجع: حديث، حديث لا وجود له") && !w.Doc.Contains("«") && r["items"].Any(i => (string)i["type"] == "missing"), w.Doc);
+    Doc("|"); r = Go(s, "كلام", Tx("قال رسول الله ﷺ:"), new() { ["t"] = "hadith", ["words"] = "", ["q"] = "خطبة حنين" }); T("حديث لم يعرفه كلود", w.Doc.Contains("[يُراجع: حديث، خطبة حنين]"), w.Doc);
+    Doc("|"); Go(s, "كلام", Tx("قال الله تعالى: ﴿إن مع العصر يسرا﴾، وهذا وعد.")); T("آية تسربت إلى الكلام بخطأ: تُبدل بنصها", Ar.Norm(w.Doc).Contains("ان مع العسر يسرا الشرح") && !w.Doc.Contains("العصر") && w.Doc.Count(c => c == '﴿') == 1, w.Doc);
+    Doc("|"); Go(s, "كلام المؤلف", Tx("وقال ابن تيمية: «إن الدين كله داخل في العبادة من أوله إلى آخره»، وهذا مهم.")); T("نقل لم ينطق به: يُحذف", !w.Doc.Contains("داخل في العبادة من أوله إلى آخره»") && w.Doc.Contains("[يُراجع: نص منقول"), w.Doc);
+    Doc("|"); Go(s, "وعنوان الباب فضل العلم وأهله على غيرهم", Tx("وعنوان الباب: «فضل العلم وأهله على غيرهم».")); T("ما نطق به بين قوسين يبقى", w.Doc.Contains("«فضل العلم وأهله على غيرهم»"), w.Doc);
+    Doc("|"); Go(s, "كلام", Q(2, 153, 153, "استعينوا بالصبر والصلاة")); T("جزء من آية", w.Doc.StartsWith("﴿ٱسْتَعِينُوا", StringComparison.Ordinal) && w.Doc.EndsWith("[البقرة: ١٥٣]") && !w.Doc.Contains("ٱلصَّـٰبِرِينَ"), w.Doc);
+    Doc("|"); Go(s, "كلام", Q(3, 10, 10, "إن مع العسر يسرا")); T("رقم الآية خطأ واللفظ صحيح: يتبع اللفظ", w.Doc.Contains("[الشرح: "), w.Doc);
+    Doc("|"); r = Go(s, "كلام", H("من سلك طريقا يلتمس فيه علما", "طريقا إلى الجنة")); T("شاهد من حديث طويل: الجملة وحدها", w.Doc.StartsWith("«") && Ar.Norm(w.Doc).EndsWith("الي الجنه") && w.Doc.Length < 180, w.Doc);
+    Doc("بداية| نهاية"); Go(s, "كلام", Tx("وسط")); T("المسافات حول ما كُتب", w.Doc == "بداية وسط نهاية", w.Doc); Doc("سطر|"); Go(s, "كلام", Tx("تتمة.\nفقرة جديدة.")); T("فقرة جديدة", w.Doc == "سطر تتمة.\rفقرة جديدة.", w.Doc.Replace("\r", "¶"));
+    Doc("هذه جملة مهمة|"); w.Caret = 4; w.SelLen = 4; Go(s, "كلام", Tx("إضافة")); T("ما حدده لا يُمسح", w.Doc.StartsWith("هذه جملة إضافة مهمة"), w.Doc);
+    Doc("|"); T("سكوت: لا يُكتب شيء", (string)s.Do("say", new() { ["q"] = " . " }).Result["error"] == "quiet" && w.Doc == ""); s.Mind = (a, b, c, d) => throw new ClaudeError("limit", "حد"); r = (JObject)s.Do("say", new() { ["q"] = "كلامي المهم" }).Result; T("كلود لا يرد: رسالة", (string)r["error"] == "limit" && w.Doc == ""); s.Do("sayraw", new()).Wait(); T("وكلامه يُكتب كما هو إن شاء", w.Doc == "كلامي المهم", w.Doc);
+    // وورد أغلق أثناء الانتظار، ثم عاد
+    var g = new Gone { In = w }; var s2 = mk(g); s2.Loading.Wait(); Doc("|"); g.Off = true; r = Go(s2, "كلام", Tx("نص طويل لا يضيع.")); T("الوورد مغلق: الكلام محفوظ", (bool?)r["keep"] == true && w.Doc == "", r.ToString()); g.Off = false; r = (JObject)s2.Do("sayagain", new()).Result; T("ثم يُكتب حين يعود", w.Doc == "نص طويل لا يضيع." && (string)r["do"] == "write", w.Doc);
+    // على واجهات الوورد نفسها: حاشيتان في إدراج واحد
+    var d = new MDoc { T = new StringBuilder("أول\rكتب \rآخر\r"), S = 8, E = 8 }; var app = Mock.Of<Word.Application>("app", d); var wl = new WordLink(() => app, f => f()); var s3 = mk(wl); s3.Loading.Wait(); r = Go(s3, "كلام", Tx("قال ﷺ:"), H("لا يؤمن أحدكم حتى يحب لأخيه"), Tx("، وقال ﷺ:"), H("إنما الأعمال بالنيات"), Tx("، انتهى.")); var t = d.T.ToString();
+    T("حاشيتان، كل واحدة في مكانها", t.StartsWith("أول\rكتب قال ﷺ: «", StringComparison.Ordinal) && t.Contains("»\u0002، وقال ﷺ: «") && t.EndsWith("»\u0002، انتهى.\rآخر\r", StringComparison.Ordinal) && d.Notes.Count == 2, t); T("المؤشر بعد آخر ما كُتب", d.S == t.IndexOf("\rآخر", StringComparison.Ordinal), d.S + "/" + t.Length); T("خطوة تراجع واحدة", d.Log.Count(x => x.StartsWith("بدء")) == 1); s3.Do("sayundo", new()).Wait(); T("التراجع في الوورد", d.T.ToString() == "أول\rكتب \rآخر\r", d.T.ToString());
+    return bad;
+  }
+  class Gone : IWord { public IWord In; public bool Off; public Snap Read(bool x) => Off ? null : In.Read(x); public bool Replace(Snap s, int a, int b, string e, IList<Piece> p, string n, string l) => !Off && In.Replace(s, a, b, e, p, n, l); public bool Undo(Snap s) => In.Undo(s); public void Focus() { } }
+}

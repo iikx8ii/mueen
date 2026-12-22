@@ -67,6 +67,8 @@ public class Claude {
     var j = Json(r.text, '{', '}') as JObject ?? new JObject(); return (j, r.evidence);
   }
   public async Task<JArray> Proof(string text, CancellationToken ct) { var r = await Ask(Args("proof.txt", set.Model, "low", "", "", null), text, 90, ct, null); return Json(r.text, '[', ']') as JArray ?? new JArray(); }
+  /// كلام المؤلف ← ما يُكتب. لا أدوات هنا، والنصوص المنقولة يجلبها البرنامج
+  public async Task<JObject> Dictate(string said, string said2, string before, CancellationToken ct) { var r = await Ask(Args("dictate.txt", set.Model, "low", "", "", null), new JObject { ["said"] = said, ["said2"] = said2, ["before"] = before }.ToString(), 90, ct, null); return Json(r.text, '{', '}') as JObject ?? new JObject(); }
   public async Task<string> Status() {
     if (Find() == null) return "missing"; try { var s = await Run("auth status", "", 20, CancellationToken.None, null); return (bool?)(Json(s, '{', '}')["loggedIn"]) == true ? "ok" : "login"; } catch (ClaudeError) { return "login"; } }
 }

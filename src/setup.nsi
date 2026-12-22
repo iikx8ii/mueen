@@ -25,7 +25,7 @@ Section
   nsExec::Exec 'taskkill /F /IM Mueen.exe'
   Sleep 1200
   SetOutPath "$INSTDIR"
-  File /r /x *.pdb /x *.Wpf.dll "App\bin\Release\net48\*.*"
+  File /r /x *.pdb /x *.Wpf.dll "App\bin\Release\net48\win-x64\*.*"
   SetOutPath "$LOCALAPPDATA\Microsoft\Windows\Fonts"
   SetOverwrite off ; الخط قد يكون مفتوحًا في الوورد عند التحديث
   File "..\fonts\AmiriQuran.ttf"
@@ -50,4 +50,5 @@ Section Uninstall
   Delete "$SMPROGRAMS\مُعين.lnk"
   Delete "$DESKTOP\مُعين.lnk"
   RMDir /r "$INSTDIR"
+  RMDir /r "$LOCALAPPDATA\Mueen\voice" ; السماعة نحو جيجابايت
 SectionEnd

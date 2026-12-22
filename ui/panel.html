@@ -7,7 +7,7 @@ const m=document.getElementById('m'),tabs=[...document.querySelectorAll('nav but
 const $=id=>document.getElementById(id);$('gear').append(icon.gear(),'الإعدادات');$('close').append(icon.x());tabs.forEach(b=>b.prepend(icon[b.dataset.t]()));
 // ننتظر لحظة قبل الإغلاق حتى لا تقع النقرة الثانية في الوورد
 const pause=n=>new Promise(r=>setTimeout(r,n)),bye=async n=>{document.body.inert=true;await pause(n);await call('close');document.body.inert=false};
-$('close').onclick=()=>{call('cancel');bye(300)};$('gear').onclick=()=>show('set');addEventListener('keydown',e=>{if(e.key==='Escape')$('close').click()});
+$('close').onclick=()=>{if(mic){mic=false;call('micstop',{quiet:true})}call('cancel');bye(300)};$('gear').onclick=()=>show('set');addEventListener('keydown',e=>{if(e.key==='Escape')$('close').click()});
 const fit=async()=>{await document.fonts.ready;setTimeout(()=>{const h=[...m.children].reduce((a,c)=>Math.max(a,c.offsetTop+c.offsetHeight),0)-m.offsetTop+0;call('resize',{h:Math.ceil(document.querySelector('header').offsetHeight+h+24)})},0)};
 const out=el('div',{'aria-live':'polite'}),put=(...k)=>{out.replaceChildren(...k.filter(Boolean));fit()};
 const msg=(t,...k)=>el('div',{class:'msg'},el('strong',{},t),...k);
@@ -24,17 +24,19 @@ function item(d,i=0){
   if(d.type==='quote')return el('div',{class:'item'},el('div',{class:'t'},el('div',{class:'plain'},'«'+d.text+'»'),d.who&&el('div',{},d.who),el('div',{class:'ref'},d.src),el('div',{class:'acts'},el('button',{class:main,onclick:ins(d)},'أدخل المقولة'),link(d.url,'افتح الصفحة'))));
   return el('div',{class:'item'},el('div',{class:'t'},el('div',{},d.text),el('div',{class:'acts'},link(d.url,d.src?'المصدر: '+d.src:'افتح المصدر'))));
 }
-function askView(q){
+function askView(q,auto){
   const t=el('textarea',{placeholder:'اسأل عن آية أو حديث أو مقولة سمعتها','aria-label':'سؤالك'}),b=el('button',{class:'mic'},icon.mic(),el('span',{},'تكلّم'));t.value=q||'';
   const go=async()=>{stop();if(!t.value.trim())return t.focus();b.classList.add('calm');const id=++run;put(wait('أفهم السؤال…'));const r=await call('ask',{q:t.value});if(id!==run)return;if(r.error)return put(err(r)||'');
     if(!r.items.length)return put(msg('لم أجد',el('div',{},r.dropped?'وُجد كلام قريب، لكنه لم يطابق نص الكتاب حرفًا فلم أعرضه.':'بحثت في المكتبة الشاملة ولم أجد ما يطابق سؤالك. جرّب كلمات أخرى مما تذكره.')));
     put(...r.items.map(item),r.note&&el('div',{class:'note'},r.note))};
-  const face=()=>{b.classList.toggle('on',mic);b.lastChild.textContent=mic?'أسمعك':'تكلّم'},stop=()=>{mic=false;clearTimeout(timer);face()};
-  // بعد التوقف عن الكلام لحظتين يُرسل السؤال وحده
-  b.onclick=async()=>{if(mic){stop();return go()}t.value='';t.focus();const r=await call('mic');b.classList.remove('calm');if(r.error)return put(msg(r.message));mic=true;face();put('')};
-  t.oninput=()=>{send.hidden=!t.value.trim()||mic;b.classList.toggle('calm',!!t.value.trim());fit();if(mic){clearTimeout(timer);timer=setTimeout(go,2500)}};t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();go()}};
+    const face=()=>{b.classList.toggle('on',mic);b.lastChild.textContent=mic?'انتهيت':'تكلّم'},stop=()=>{if(mic)call('micstop',{quiet:true});mic=false;face()};
+  // ضغطة تبدأ، والكلام يظهر في الخانة، وضغطة تنهي وترسل السؤال
+  const done=async()=>{if(!mic)return;mic=false;face();b.disabled=true;const r=await call('micstop');b.disabled=false;if(!t.isConnected)return;if(r.error)return put(msg(r.message));t.value=r.text;go()};
+  b.onclick=async()=>{if(mic)return done();run++;call('cancel');const r=await call('mic');b.classList.remove('calm');if(r.error)return r.message&&put(msg(r.message));t.value='';mic=true;face();send.hidden=true;put('')};
+  window.onheard=x=>{if(mic){t.value=x;t.scrollTop=1e5}};window.onmicend=done;
+  t.oninput=()=>{send.hidden=!t.value.trim()||mic;b.classList.toggle('calm',!!t.value.trim());fit()};t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();go()}};
   m.append(el('div',{class:'ask'},t,b),out);const send=el('button',{class:'go send',onclick:go},'اسأل'),tip=x=>el('button',{onclick:()=>{t.value=x;go()}},x);
-  send.hidden=!q;b.classList.toggle('calm',!!q);put(send,!q&&el('div',{class:'tips'},'مثلًا:',tip('سمعت مقولة: العلم يؤتى ولا يأتي، من قالها؟'),tip('الآية التي فيها الصبر عند المصيبة'),tip('حديث عن الرفق وأنه ما كان في شيء إلا زانه')));t.focus();
+  send.hidden=!q;b.classList.toggle('calm',!!q);put(send,!q&&el('div',{class:'tips'},'مثلًا:',tip('سمعت مقولة: العلم يؤتى ولا يأتي، من قالها؟'),tip('الآية التي فيها الصبر عند المصيبة'),tip('حديث عن الرفق وأنه ما كان في شيء إلا زانه')));t.focus();if(auto)go();
 }
 function findView(kind,q){
   const i=el('input',{placeholder:kind==='quran'?'اكتب ما تذكره من الآية':'اكتب ما تذكره من الحديث','aria-label':'البحث',autocomplete:'off'});i.value=q||'';
@@ -63,12 +65,12 @@ function setView(){
   const sw=(k,t,s)=>el('button',{class:'row',role:'switch','aria-checked':String(!!set[k]),onclick:()=>save(k,!set[k])},el('span',{},t,el('small',{},s)),el('span',{class:'sw'}));
   const seg=(t,k,opts)=>el('div',{class:'row'},el('span',{},t),el('div',{class:'seg'},...opts.map(([v,l])=>el('button',{'aria-pressed':String(set[k]===v),onclick:()=>save(k,v)},l))));
   const st=el('small',{},'أتحقق من الربط…'),lb=el('button',{class:'go',hidden:true,onclick:()=>{call('link');st.textContent='أكمل الخطوات في النافذة التي فُتحت، ثم ارجع إلى هنا.'}},'ربط كلود');
-  m.append(el('div',{},el('h2',{},'الإعدادات'),el('div',{class:'ref'},'اضغط F9 داخل الوورد لفتح مُعين في أي وقت.'),el('div',{class:'row'},el('span',{},'حساب كلود',st),lb),sw('Auto','اقترح وأنا أكتب','تظهر البطاقة عند كتابة آية أو حديث'),seg('كتابة الآيات','Uthmani',[[true,'رسم المصحف'],[false,'إملاء عادي']]),sw('Footnote','المصدر في الحاشية','للحديث والمقولات. وعند إيقافه يُكتب المصدر بعد النص'),seg('حجم الخط','Size',[[0,'صغير'],[1,'وسط'],[2,'كبير']]),sw('Startup','يعمل مع تشغيل الجهاز','')));fit();
+  m.append(el('div',{},el('h2',{},'الإعدادات'),el('div',{class:'ref'},'داخل الوورد: F9 يفتح مُعين، وF8 يبدأ الكتابة بالكلام وينهيها.'),el('div',{class:'row'},el('span',{},'حساب كلود',st),lb),sw('Auto','اقترح وأنا أكتب','تظهر البطاقة عند كتابة آية أو حديث'),seg('كتابة الآيات','Uthmani',[[true,'رسم المصحف'],[false,'إملاء عادي']]),sw('Footnote','المصدر في الحاشية','للحديث والمقولات. وعند إيقافه يُكتب المصدر بعد النص'),seg('حجم الخط','Size',[[0,'صغير'],[1,'وسط'],[2,'كبير']]),sw('Startup','يعمل مع تشغيل الجهاز','')));fit();
   const upd=async()=>{if(!st.isConnected)return;const r=await call('claude');st.textContent={ok:'مربوط ويعمل',login:'غير مسجل الدخول',missing:'غير مثبت على هذا الجهاز'}[r.state];st.className=r.state==='ok'?'ok':'no';lb.hidden=r.state==='ok';if(r.state!=='ok')setTimeout(upd,4000)};upd();
 }
-function show(t,q){if(tab!==t&&mic)call('cancel');mic=false;clearTimeout(timer);run++;tab=t;m.replaceChildren();m.scrollTop=0;out.replaceChildren();tabs.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));({ask:()=>askView(q),quran:()=>findView('quran',q),hadith:()=>findView('hadith',q),proof:proofView,set:setView})[t]()}
+function show(t,q,auto){if(mic)call('micstop',{quiet:true});mic=false;clearTimeout(timer);run++;tab=t;m.replaceChildren();m.scrollTop=0;out.replaceChildren();tabs.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));({ask:()=>askView(q,auto),quran:()=>findView('quran',q),hadith:()=>findView('hadith',q),proof:proofView,set:setView})[t]()}
 tabs.forEach(b=>b.onclick=async()=>{const o=await call('open');show(b.dataset.t,b.dataset.t==='proof'?'':(o.sel||'').trim().slice(0,400))});
 // يُستدعى عند كل فتح للنافذة
-window.onopen=async(d={})=>{const o=await call('open');set=o.set;zoom(set.Size);const s=(o.sel||'').trim();show(d.tab||(s?'quran':'ask'),d.q||s.slice(0,400));if(d.mic)document.querySelector('.mic')?.click()};
+window.onopen=async(d={})=>{const o=await call('open');set=o.set;zoom(set.Size);const s=(o.sel||'').trim();show(d.tab||(s?'quran':'ask'),d.q||s.slice(0,400),d.go)};
 if(!(window.chrome&&chrome.webview))window.onopen(Object.fromEntries(new URLSearchParams(location.search)));else call('ready');
 </script></body></html>

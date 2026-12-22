@@ -9,15 +9,18 @@ using Newtonsoft.Json.Linq;
 namespace Mueen {
 /// ما يراه البرنامج من الوورد. المواضع كلها داخل Para، و Base موضع أول الفقرة في المستند
 public class Snap { public string Para = "", Sel = ""; public int Base, Caret, SelStart; public bool Exact, Note; public int Story, X, Y, H; public string Doc = ""; }
-public class Piece { public string T; public bool Aya; }
+/// Note: حاشية توضع بعد هذه القطعة
+public class Piece { public string T, Note; public bool Aya; }
 public interface IWord {
   Snap Read(bool wide); // wide: إن لم يكن هناك تحديد فالفقرة كلها، وإن كان فنص التحديد كله
   /// يستبدل النص بشرط أن يكون المستند والفقرة كلها كما قرأناها في seen، وإلا لا يلمس شيئًا ويعيد false
   bool Replace(Snap seen, int start, int end, string expect, IList<Piece> pieces, string footnote, string label);
+  /// يتراجع عن آخر خطوة بشرط أن الفقرة ما زالت كما تركناها
+  bool Undo(Snap after);
   void Focus();
 }
 /// كل ما تطلبه الواجهة يمر من هنا
-public class Assistant {
+public partial class Assistant {
   readonly Quran quran; volatile Hadith hadith; readonly Detector det; readonly Claude claude; readonly IWord word; public readonly Settings Set;
   public Suggestion Now; Snap nowSnap; readonly HashSet<string> off = new HashSet<string>(); List<Edit> edits = new List<Edit>(); Snap editSnap; CancellationTokenSource cts; volatile string status = "";
   List<JObject> verified = new List<JObject>(); Snap openSnap;
@@ -71,6 +74,10 @@ public class Assistant {
       case "proof": return await Proof();
       case "fix": return Fix((string)a["id"]);
       case "set": { foreach (var p in a) { var f = typeof(Settings).GetField(p.Key); if (f != null && p.Key != "ShamelaUrl") f.SetValue(Set, p.Value.ToObject(f.FieldType)); } Set.Save(); return JObject.FromObject(Set); }
+      case "say": return await Say(((string)a["q"] ?? "").Trim(), (string)a["q2"] ?? "");
+      case "sayagain": return Write();
+      case "sayraw": pieces = new List<Piece> { new Piece { T = said } }; report = new JArray(); return Write();
+      case "sayundo": return Undo();
       case "claude": return new JObject { ["state"] = await claude.Status() };
       default: return Err("op", op);
     }
@@ -92,12 +99,15 @@ public class Assistant {
   static string Strings(JToken t) { if (t is JValue v) return v.Type == JTokenType.String ? (string)v + "\n" : ""; return string.Concat(t.Children().Select(Strings)); }
   async Task<JToken> Ask(string q) {
     if (q == "") return Err("empty", "اكتب سؤالك أو اضغط المايك وتكلم."); cts?.Cancel(); var my = cts = new CancellationTokenSource(); status = "أفهم السؤال"; verified = new List<JObject>();
-    try {
-      var (r, ev) = await claude.Research(q, my.Token, s => status = s); await Loading;
+    try { return await Dig(q, my.Token); } finally { if (cts == my) status = ""; }
+  }
+  Hit Known(string w, double part) { int n = Ar.Tokens(w).Count; return n < 3 ? null : hadith.M.Search(Ar.Tokens(w).Select(x => x.N).ToList(), 24).Where(h => h.M >= Math.Ceiling(n * part)).OrderByDescending(h => Math.Round(h.Score)).ThenBy(hadith.Rank).FirstOrDefault(); }
+  async Task<JObject> Dig(string q, CancellationToken ct) {
+      var (r, ev) = await claude.Research(q, ct, s => status = s); await Loading;
       var proof = ev.Select(e => { try { return Plain(Strings(JToken.Parse(e))); } catch (Newtonsoft.Json.JsonException) { return Plain(e); } }).ToList(); var outp = new JArray(); int dropped = 0;
       foreach (var it in (r["items"] as JArray ?? new JArray()).OfType<JObject>()) switch ((string)it["type"]) {
         case "quran": if (int.TryParse((string)it["sura"], out var su) && int.TryParse((string)it["from"], out var f) && int.TryParse((string)it["to"] ?? (string)it["from"], out var t) && quran.Range(su, f, t, out var ws, out var we)) outp.Add(quran.Json(ws, we, Set.Uthmani)); break;
-        case "hadith": { var w = (string)it["words"] ?? ""; int n = Ar.Tokens(w).Count; var hit = n < 3 ? null : hadith.M.Search(Ar.Tokens(w).Select(x => x.N).ToList(), 24).Where(h => h.M >= Math.Ceiling(n * .75)).OrderByDescending(h => Math.Round(h.Score)).ThenBy(hadith.Rank).FirstOrDefault(); if (hit != null) outp.Add(hadith.Json(hit.Ds, hit.De)); else dropped++; break; }
+        case "hadith": { var hit = Known((string)it["words"] ?? "", .75); if (hit != null) outp.Add(hadith.Json(hit.Ds, hit.De)); else dropped++; break; }
         case "quote": { var x = ((string)it["text"] ?? "").Trim(); var k = Plain(x); if (k.Length < 8 || !proof.Any(e => e.Contains(k))) { dropped++; break; } // لا يطابق ما في الكتاب حرفًا
           string bk = (string)it["book"] ?? "", au = (string)it["author"] ?? "", pg = (string)it["page"] ?? ""; if (bk == "" || !proof.Any(e => e.Contains(Plain(bk)))) { dropped++; break; }
           pg = Regex.Replace(pg, "\\s", ""); if (!ev.Any(e => Regex.Replace(e, "\\s", "").Contains(pg))) pg = ""; x = Regex.Replace(x, "\\s*\\(\\s*[٠-٩0-9]+\\s*\\)", "").Trim('«', '»', ' '); x = Regex.Replace(x, "\\s+", " "); var url = (string)it["url"] ?? ""; if (!ev.Any(e => url != "" && e.Contains(url))) url = "";
@@ -105,7 +115,6 @@ public class Assistant {
         case "answer": if (!string.IsNullOrWhiteSpace((string)it["text"])) outp.Add(new JObject { ["type"] = "answer", ["text"] = it["text"], ["src"] = it["source"], ["url"] = Regex.IsMatch((string)it["url"] ?? "", "^https?://") ? it["url"] : "" }); break;
       }
       return new JObject { ["items"] = outp, ["note"] = outp.Count > 0 ? (string)r["note"] ?? "" : "", ["dropped"] = dropped };
-    } finally { if (cts == my) status = ""; }
   }
   // ---------- التصحيح
   async Task<JToken> Proof() {

@@ -63,7 +63,8 @@ public class Hadith {
     while ((i = h.T.IndexOf('"', i + 1)) >= 0) { if (!open) { if (i >= e) break; o = i; open = true; } else { open = false; if (o < s && i >= e) return Clean(h.T.Substring(o + 1, i - o - 1)); } }
     if (open && o < s) return Clean(h.T.Substring(o + 1)); return Clean(h.T.Substring(s));
   }
-  static string Clean(string t) => t.Replace("\"", "").Trim(' ', '.', '،', ':', '-', '؛');
+  public int Last(int ws) { var h = all[M.DocOf(ws)]; return h.W0 + K(h).Count - 1; }
+  static string Clean(string t) => Regex.Replace(t.Replace("\"", ""), " {2,}", " ").Trim(' ', '.', '،', ':', '-', '؛');
   public string Source(int ws) { var h = all[M.DocOf(ws)]; return books[h.B] + "، رقم (" + Ar.Num(h.N) + ")"; }
   /// للعرض فقط ولا يُكتب في الكتاب: المصدر يختصر الأحكام المركبة، مثل «صحيح دون قوله كذا»، إلى كلمة واحدة
   public string Grade(int ws) { var h = all[M.DocOf(ws)]; if (h.B < 2) return ""; if (h.G == "") return ""; return (h.B == 6 ? "خلاصة حكم سليم الهلالي: " : "خلاصة حكم الألباني: ") + h.G; }

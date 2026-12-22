@@ -23,33 +23,44 @@ static class Program {
       Application.Run(new Main1(root, user, wake, a.Contains("--quiet"))); return 0;
     }
   }
-  static int Check(string root, string user) { try { var t = new WordThread(); var s = new Assistant(Path.Combine(root, "data"), Path.Combine(root, "prompts"), Path.Combine(user, "claude"), new Settings(), new WordLink(t.Get, t.Run)); s.Loading.Wait(); var r = (JArray)s.Do("quran", new JObject { ["q"] = "ان مع العسر يسرا" }).Result; var h = (JArray)s.Do("hadith", new JObject { ["q"] = "انما الاعمال بالنيات" }).Result; var o = s.Do("open", new JObject()).Result; File.WriteAllText(Path.Combine(user, "check.txt"), r[0]["ref"] + "\n" + h[0]["ref"] + "\nword=" + o["word"]); return 0; } catch (Exception e) { File.WriteAllText(Path.Combine(user, "check.txt"), e.ToString()); return 1; } }
+  static int Check(string root, string user) { try { var t = new WordThread(); var s = new Assistant(Path.Combine(root, "data"), Path.Combine(root, "prompts"), Path.Combine(user, "claude"), new Settings(), new WordLink(t.Get, t.Run)); s.Loading.Wait(); var r = (JArray)s.Do("quran", new JObject { ["q"] = "ان مع العسر يسرا" }).Result; var h = (JArray)s.Do("hadith", new JObject { ["q"] = "انما الاعمال بالنيات" }).Result; var o = s.Do("open", new JObject()).Result; File.WriteAllText(Path.Combine(user, "check.txt"), r[0]["ref"] + "\n" + h[0]["ref"] + "\nword=" + o["word"] + "\near=" + Ear.Probe(Path.Combine(root, "data", "silero_vad.onnx"))); return 0; } catch (Exception e) { File.WriteAllText(Path.Combine(user, "check.txt"), e.ToString()); return 1; } }
 }
 class Main1 : ApplicationContext {
-  class Keys1 : NativeWindow { public Action Hit; public Keys1() { CreateHandle(new CreateParams()); } protected override void WndProc(ref Message m) { if (m.Msg == 0x312) Hit?.Invoke(); base.WndProc(ref m); } }
-  readonly string root, user; readonly Settings set; readonly WordThread th = new WordThread(); readonly WordLink word; Assistant asst; readonly ChipForm chip; readonly WebForm panel; readonly NotifyIcon tray; readonly System.Windows.Forms.Timer tick; readonly Keys1 keys = new Keys1();
+  class Keys1 : NativeWindow { public Action<int> Hit; public Keys1() { CreateHandle(new CreateParams()); } protected override void WndProc(ref Message m) { if (m.Msg == 0x312) Hit?.Invoke((int)m.WParam); base.WndProc(ref m); } }
+  readonly string root, user; readonly Settings set; readonly WordThread th = new WordThread(); readonly WordLink word; Assistant asst; readonly ChipForm chip, voice; Ear ear; Talker talk; DateTime used = DateTime.UtcNow, seen = DateTime.UtcNow; bool warm; readonly WebForm panel; readonly NotifyIcon tray; readonly System.Windows.Forms.Timer tick; readonly Keys1 keys = new Keys1();
   bool hot, busy, ready; IntPtr wordWnd; string pulse = "", lastPara; int lastBase = -1; bool typed, holding, dying; DateTime quiet; readonly SynchronizationContext ui;
   public Main1(string root, string user, EventWaitHandle wake, bool quietStart) {
-    this.root = root; this.user = user; var sf = Path.Combine(user, "settings.json"); bool firstRun = !File.Exists(sf); set = Settings.Load(sf); if (firstRun) set.Save(); word = new WordLink(th.Get, th.Run); chip = new ChipForm(Handle); panel = new WebForm("panel.html", 560, Handle); chip.Dead = panel.Dead = Restart; ui = SynchronizationContext.Current;
+    this.root = root; this.user = user; var sf = Path.Combine(user, "settings.json"); bool firstRun = !File.Exists(sf); set = Settings.Load(sf); if (firstRun) set.Save(); word = new WordLink(th.Get, th.Run); chip = new ChipForm("chip.html", Handle); voice = new ChipForm("voice.html", Handle); panel = new WebForm("panel.html", 560, Handle); chip.Dead = voice.Dead = panel.Dead = Restart; ui = SynchronizationContext.Current;
     word.OnFocus = () => ui.Post(_ => { if (wordWnd != IntPtr.Zero) Native.SetForegroundWindow(wordWnd); }, null);
-    var m = new ContextMenuStrip { RightToLeft = RightToLeft.Yes, Font = new Font("Segoe UI", 12) }; m.Items.Add("افتح مُعين", null, (o, e) => Open(null)); m.Items.Add("الإعدادات", null, (o, e) => Open(new JObject { ["tab"] = "set" })); m.Items.Add("إغلاق البرنامج", null, (o, e) => { tray.Visible = false; ExitThread(); });
-    tray = new NotifyIcon { Icon = new Icon(Path.Combine(root, "app.ico")), Text = "مُعين، اضغط F9 داخل الوورد", Visible = true, ContextMenuStrip = m }; tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Open(null); }; keys.Hit = () => { if (panel.Visible && Form.ActiveForm == panel) ClosePanel(); else Open(null); };
+    var m = new ContextMenuStrip { RightToLeft = RightToLeft.Yes, Font = new Font("Segoe UI", 12) }; m.Items.Add("افتح مُعين", null, (o, e) => Open(null)); m.Items.Add("اكتب بالكلام", null, (o, e) => Key(2)); m.Items.Add("الإعدادات", null, (o, e) => Open(new JObject { ["tab"] = "set" })); m.Items.Add("إغلاق البرنامج", null, (o, e) => { tray.Visible = false; ExitThread(); });
+    tray = new NotifyIcon { Icon = new Icon(Path.Combine(root, "app.ico")), Text = "مُعين: F9 للبحث، F8 للكتابة بالكلام", Visible = true, ContextMenuStrip = m }; tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Open(null); }; keys.Hit = Key;
     tick = new System.Windows.Forms.Timer { Interval = 300 }; tick.Tick += Tick; ThreadPool.RegisterWaitForSingleObject(wake, (o, t) => ui.Post(_ => Open(null), null), null, -1, false); Boot(firstRun, quietStart);
   }
+  async void Key(int id) {
+    if (id == 1) { if (panel.Visible && Form.ActiveForm == panel) ClosePanel(); else Open(null); return; } if (!ready) return; used = DateTime.UtcNow;
+    try { await talk.Key(); } catch (Exception e) { Log.Write("talk", e); }
+  }
+  /// ما يصل من الكلام: إلى بطاقته، أو إلى خانة السؤال
+  void Say(bool toPanel, string ev, JToken d) => ui.Post(async _ => {
+    if (toPanel) { panel.Send(ev, d); return; } if (ev != "voice") { voice.Send(ev, d); return; }
+    if ((string)d["state"] == "off") { voice.Hide(); return; } d["size"] = set.Size; if (!voice.Visible) { chip.Hide(); if (panel.Visible) ClosePanel(); var s = await Task.Run(() => word.Read(false)); Place(voice, s); voice.Show(); } voice.Send(ev, d);
+  }, null);
   /// توقف مكوّن العرض كله: نبدأ من جديد بهدوء
   void Restart() { if (dying) return; dying = true; tray.Visible = false; Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--quiet --after " + Process.GetCurrentProcess().Id) { UseShellExecute = false }); ExitThread(); }
   /// تبقى البطاقة لحظة بعد النقرة حتى لا تقع النقرة الثانية في الوورد
   async void HideSoon() { holding = true; await Task.Delay(SystemInformation.DoubleClickTime); chip.Hide(); holding = false; }
   async void Boot(bool first, bool quietStart) {
-    try { asst = await Task.Run(() => new Assistant(Path.Combine(root, "data"), Path.Combine(root, "prompts"), Path.Combine(user, "claude"), set, word)); await chip.Start(root, user); await panel.Start(root, user); ready = true; Startup(); tick.Start(); if (first) Open(new JObject { ["tab"] = "set" }); else if (!quietStart) Open(null); }
+    try { asst = await Task.Run(() => new Assistant(Path.Combine(root, "data"), Path.Combine(root, "prompts"), Path.Combine(user, "claude"), set, word)); ear = new Ear(new EarModel(Path.Combine(user, "voice"), Native.Memory() < 7), Path.Combine(root, "data", "silero_vad.onnx")); talk = new Talker(ear, ear.Model, new Mic(), (op, a) => Task.Run(() => asst.Do(op, a))) { Send = Say, Open = d => ui.Post(_ => Open(d), null), Idle = () => used = DateTime.UtcNow }; await chip.Start(root, user); await voice.Start(root, user); await panel.Start(root, user); ready = true; Startup(); tick.Start(); if (first) Open(new JObject { ["tab"] = "set" }); else if (!quietStart) Open(null); }
     catch (Exception e) { Log.Write("boot", e); MessageBox.Show("لم يبدأ مُعين. التفاصيل في الملف:\n" + Log.File, "مُعين"); ExitThread(); }
   }
   void Startup() { using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) if (set.Startup) k.SetValue("Mueen", "\"" + Application.ExecutablePath + "\" --quiet"); else k.DeleteValue("Mueen", false); }
   // ---------- المراقبة: كل ثلث ثانية وفقط حين يكون الوورد أمامه
   async void Tick(object o, EventArgs e) {
     var fg = Native.GetForegroundWindow(); bool w = Native.IsWord(fg), mine = Form.ActiveForm != null; if (w) wordWnd = Native.WordWnd = fg;
-    if ((w || mine) != hot) { hot = !hot; if (hot) hot = Native.RegisterHotKey(keys.Handle, 1, 0x4000, 0x78); else Native.UnregisterHotKey(keys.Handle, 1); }
-    if (holding) return; if (!w) { if (chip.Visible && !mine) chip.Hide(); return; } if (busy || !set.Auto || panel.Visible) return; busy = true;
+    bool on = w || mine || talk.Active; if (on != hot) { hot = on; if (on) { hot = Native.RegisterHotKey(keys.Handle, 1, 0x4000, 0x78); Native.RegisterHotKey(keys.Handle, 2, 0x4000, 0x77); } else { Native.UnregisterHotKey(keys.Handle, 1); Native.UnregisterHotKey(keys.Handle, 2); } }
+    var t0 = DateTime.UtcNow; if (w) { seen = t0; if (!warm && ear.Model.Ready && !ear.Model.Light) { warm = true; var _ = Task.Run(() => { try { ear.Warm(); } catch (Exception x) { Log.Write("warm", x); } }); } } // نجهّز السماع السريع والوورد مفتوح
+    if (!talk.Active && t0 - used > TimeSpan.FromMinutes(5)) { used = DateTime.MaxValue; var _ = Task.Run(() => ear.Rest(false)); } if (!talk.Active && warm && t0 - seen > TimeSpan.FromMinutes(5)) { warm = false; var _ = Task.Run(() => ear.Rest()); }
+    if (holding) return; if (!w) { if (chip.Visible && !mine) chip.Hide(); return; } if (busy || !set.Auto || panel.Visible || voice.Visible) return; busy = true;
     try {
       var p = await Task.Run(() => word.Pulse()); if (p == null) return;
       if (p != pulse) { // تحرك المؤشر: كتابة أم نقرة؟
@@ -70,17 +81,12 @@ class Main1 : ApplicationContext {
       case "more": Open(new JObject { ["tab"] = a["type"], ["q"] = a["q"] }); return ok;
       case "url": { var u = (string)a["url"]; if (Uri.TryCreate(u, UriKind.Absolute, out var x) && (x.Scheme == "https" || x.Scheme == "http")) { panel.TopMost = false; Process.Start(new ProcessStartInfo(x.AbsoluteUri) { UseShellExecute = true }); panel.TopMost = true; panel.Hide(); } return ok; }
       case "link": Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(root, "link.ps1") + "\"") { UseShellExecute = true }); return ok;
-      case "mic": return Mic();
+      case "talkhide": voice.Hide(); return ok;
       case "accept": case "dismiss": { holding = true; var r = await Task.Run(() => asst.Do(op, a)); typed = false; HideSoon(); if (r["error"] != null) tray.ShowBalloonTip(4000, "مُعين", (string)r["message"], ToolTipIcon.Info); return r; }
       case "set": { var r = await Task.Run(() => asst.Do(op, a)); Startup(); return r; }
-      default: return await Task.Run(() => asst.Do(op, a));
+      default: { if (op.StartsWith("talk") || op.StartsWith("mic")) { used = DateTime.UtcNow; var r = await talk.Do(op, a); if (r != null) return r; } return await Task.Run(() => asst.Do(op, a)); }
     }
   }
-  JToken Mic() {
-    int build = int.TryParse(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber", "0") as string, out var b) ? b : 0; if (build > 0 && build < 22000) return new JObject { ["error"] = "mic", ["message"] = "التحدث بالعربية يحتاج ويندوز ١١. اكتب سؤالك هنا." };
-    var ar = InputLanguage.InstalledInputLanguages.Cast<InputLanguage>().FirstOrDefault(l => l.Culture.TwoLetterISOLanguageName == "ar"); if (ar == null) return new JObject { ["error"] = "mic", ["message"] = "أضف لوحة المفاتيح العربية من إعدادات ويندوز أولًا." };
-    panel.Activate(); panel.Web.Focus(); InputLanguage.CurrentInputLanguage = ar; ui.Post(async _ => { await Task.Delay(100); Native.Keyboard(ar.Handle); await Task.Delay(150); Native.WinH(); }, null); return new JObject { ["ok"] = true };
-  }
-  protected override void ExitThreadCore() { tick.Stop(); if (hot) Native.UnregisterHotKey(keys.Handle, 1); base.ExitThreadCore(); }
+  protected override void ExitThreadCore() { tick.Stop(); if (hot) { Native.UnregisterHotKey(keys.Handle, 1); Native.UnregisterHotKey(keys.Handle, 2); } base.ExitThreadCore(); }
 }
 }
