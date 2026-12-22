@@ -36,7 +36,7 @@ class Main1 : ApplicationContext {
     word.OnFocus = () => ui.Post(_ => { if (wordWnd != IntPtr.Zero) Native.SetForegroundWindow(wordWnd); }, null);
     var m = new ContextMenuStrip { RightToLeft = RightToLeft.Yes, Font = new Font("Segoe UI", 12) }; m.Items.Add("افتح مُعين", null, (o, e) => Open(null)); m.Items.Add("اكتب بالكلام", null, (o, e) => Key(2)); m.Items.Add("جولة تعريفية", null, (o, e) => When(StartTour)); m.Items.Add("الإعدادات", null, (o, e) => Open(new JObject { ["tab"] = "set" })); m.Items.Add("إغلاق البرنامج", null, (o, e) => { tray.Visible = false; ExitThread(); });
     tray = new NotifyIcon { Icon = new Icon(Path.Combine(root, "app.ico")), Text = "مُعين جاهز. اضغط هنا لفتحه", Visible = true, ContextMenuStrip = m }; tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Open(null); }; keys.Hit = Key; Startup();
-    tick = new System.Windows.Forms.Timer { Interval = 1000 }; tick.Tick += Tick; tick.Start(); ThreadPool.RegisterWaitForSingleObject(wake, (o, t) => ui.Post(_ => Open(null), null), null, -1, false); if (!quietStart) Open(first ? new JObject { ["tab"] = "hello" } : null);
+    tick = new System.Windows.Forms.Timer { Interval = 1000 }; tick.Tick += Tick; tick.Start(); ThreadPool.RegisterWaitForSingleObject(wake, (o, t) => ui.Post(_ => Open(null), null), null, -1, false); if (!quietStart) Open(null);
   }
   /// ينفذ الآن إن كان جاهزًا، وإلا حمّل ثم نفّذ آخر ما طُلب
   void When(Action f) { if (ready) { f(); return; } pend = f; Load(); if (!ready && moment == null) { moment = new Moment(); moment.Show(); } }
@@ -97,7 +97,7 @@ class Main1 : ApplicationContext {
   }
   void Suggest(JObject d, Snap s) { d["size"] = set.Size; d["uthmani"] = set.Uthmani; Place(chip, s); if (!chip.Visible) chip.Show(); chip.Send("suggest", d); }
   static void Place(WebForm f, Snap s) { if (s != null && (s.X != 0 || s.Y != 0)) { f.Anchor = new Point(s.X, s.Y); f.LineH = Math.Max(16, s.H); } else { var a = Screen.FromPoint(Cursor.Position).WorkingArea; f.Anchor = new Point(a.Left + a.Width / 2 + 250, a.Top + a.Height / 5); f.LineH = 0; } f.Reset(); }
-  void Open(JObject d) => When(async () => { if (tour.On) return; set.Opens++; set.Save(); var s = await Task.Run(() => word.Read(false)); Place(panel, s); panel.Show(); Native.Front(panel.Handle); panel.Activate(); panel.Web.Focus(); chip.Hide(); panel.Send("open", d ?? new JObject()); });
+  void Open(JObject d) => When(async () => { if (tour.On) return; if (++set.Opens == 1 && d == null) d = new JObject { ["tab"] = "hello" }; set.Save(); var s = await Task.Run(() => word.Read(false)); Place(panel, s); panel.Show(); Native.Front(panel.Handle); panel.Activate(); panel.Web.Focus(); chip.Hide(); panel.Send("open", d ?? new JObject()); });
   void ClosePanel() { panel.Hide(); if (wordWnd != IntPtr.Zero) Native.SetForegroundWindow(wordWnd); }
   // ---------- الجولة: بطاقتها في أسفل الشاشة بعيدًا عن الكتابة
   void StartTour() { if (tour.On) return; panel.Hide(); set.Toured = true; set.Save(); var _ = Task.Run(async () => { try { await tour.Begin(); } catch (Exception e) { Log.Write("tour", e); tour.End(false); } }); }
