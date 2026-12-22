@@ -8,6 +8,7 @@
 | `data/quran.json.gz`، النص الإملائي للبحث | quran-simple من [alquran.cloud](https://alquran.cloud) عبر [quran-api](https://github.com/fawazahmed0/quran-api) | نص "simple" في alquran.cloud منسوب إلى [Tanzil](https://tanzil.net): CC BY 3.0، مع ذكر المصدر ومنع تغيير النص |
 | أسماء السور | [quran-json](https://github.com/risan/quran-json) | CC BY 4.0 |
 | `data/hadith.json.gz` | https://github.com/fawazahmed0/hadith-api | Unlicense |
+| `data/books.json` | بيانات طبعات الكتب من بطاقاتها في المكتبة الشاملة | حقائق نشر (اسم المحقق والناشر والسنة) |
 | `fonts/AmiriQuran.ttf`, `ui/fonts/amiri*` | The Amiri Project, https://github.com/aliftype/amiri | SIL OFL 1.1 (`fonts/OFL.txt`) |
 | `ui/fonts/readex-pro*` | Readex Pro, https://github.com/ThomasJockin/readexpro | SIL OFL 1.1 |
 | `data/silero_vad.onnx` | Silero VAD, https://github.com/snakers4/silero-vad | MIT |

@@ -129,3 +129,4 @@ main{flex:1;overflow:auto;padding:1rem 1.1rem 1.2rem;scrollbar-color:#a9b7cf tra
 kbd{font:600 .95rem Readex,sans-serif;background:var(--wash);border:1px solid var(--edge);border-bottom-width:3px;border-radius:.4rem;padding:0 .5rem;direction:ltr;unicode-bidi:isolate;white-space:nowrap}
 /* الجولة */
 .tour .t{text-align:start;padding-block:.8rem 1rem}.tour .acts{justify-content:flex-start}.tour .bar1{display:flex;gap:.35rem;margin-inline-end:.8rem}.tour .bar1 i{width:1.1rem;height:.35rem;border-radius:1rem;background:#5a74a5}.tour .bar1 i.on{background:var(--gold)}
+.linked{border-bottom:1px solid var(--line)}.linked .row{border:0}.linked>div:last-child:not(:empty){padding-bottom:.9rem}.steps .linked{border:0}.steps .linked .row{padding-top:0}

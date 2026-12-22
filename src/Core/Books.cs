@@ -40,6 +40,12 @@ public class Quran {
     lock (gate) if (trio == null) { var s = new HashSet<string>(); foreach (var a in ayat) { var k = a.Pi.Select(i => Ar.Norm(a.P[i])).ToList(); for (int i = 0; i + 2 < k.Count; i++) s.Add(k[i] + " " + k[i + 1] + " " + k[i + 2]); } trio = s; }
     for (int i = 0; i + 2 < w.Count; i++) if (trio.Contains(w[i].N + " " + w[i + 1].N + " " + w[i + 2].N)) return true; return false;
   }
+  string uth; List<int> uAt, uWs, uWe;
+  /// موضع نص مكتوب بالرسم العثماني كما هو، أو null
+  public int[] Exact(string s) {
+    lock (gate) if (uth == null) { var b = new StringBuilder(" "); uAt = new List<int>(); uWs = new List<int>(); uWe = new List<int>(); foreach (var a in ayat) for (int u = 0; u < a.U.Length; u++) { var x = Detector.Strict(a.U[u]); if (x == "") continue; int i = Array.FindIndex(a.Ut, t => t >= u); if (i < 0) i = a.Pi.Length - 1; int k = Array.FindLastIndex(a.Uf, f => f <= u); uAt.Add(b.Length); uWs.Add(a.W0 + i); uWe.Add(a.W0 + Math.Max(i, k)); b.Append(x).Append(' '); } uth = b.ToString(); }
+    var q = string.Join(" ", s.Split(new[] { ' ', '\u00a0', '\u200f' }, StringSplitOptions.RemoveEmptyEntries).Select(Detector.Strict).Where(x => x != "")); if (q == "") return null; int p = uth.IndexOf(" " + q + " ", StringComparison.Ordinal); if (p < 0) return null; int f0 = uAt.BinarySearch(p + 1), l = uAt.BinarySearch(p + 1 + q.LastIndexOf(' ') + 1); return new[] { uWs[f0], uWe[l] };
+  }
   /// رقم السورة من اسمها، أو ٠
   public int Sura(string name) { var n = Ar.Norm(name); int i = Array.FindIndex(Names, x => { var m = Ar.Norm(x); return m == n || m == "ال" + n; }); return i >= 0 ? i + 1 : n == "براءه" ? 9 : n == "المومن" ? 40 : n == "الاسراء" || n == "بني اسراءيل" ? 17 : n == "الدهر" ? 76 : n == "تبت" || n == "اللهب" ? 111 : 0; }
   public bool Whole(int ws, int we) { var b = ayat[At(we)]; return ayat[At(ws)].W0 == ws && b.W0 + b.Pi.Length - 1 == we; }

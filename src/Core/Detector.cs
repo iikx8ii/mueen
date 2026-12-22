@@ -63,18 +63,22 @@ public class Detector {
   static string Flat(string s) => Regex.Replace(s.Normalize(System.Text.NormalizationForm.FormC), "[\\sۖۗۘۙۚۛۜ۝٠-٩()\"،.]", "");
   /// آيات منقولة داخل نص: مواضعها، ومع كل موضع فيه خطأ صوابه
   /// many: كتاب كامل. لا نفتش بدقة إلا حيث توجد ثلاث كلمات متتالية من القرآن، أو قوس أو تمهيد
+  /// ما بين القوسين يُبحث عنه وحده، حتى لا تحجبه آية أطول منه في الفقرة نفسها
   public List<Suggestion> Verses(string text, bool many = false) {
-    var t = Ar.Tokens(text); var r = new List<Suggestion>(); int i = 0;
-    while (i < t.Count) {
-      var w = t.Skip(i).Take(40).ToList(); if (w.Count < 4) break;
-      if (many && !q.Trace(w) && text.IndexOf('﴿', w[0].S, w[w.Count - 1].E - w[0].S) < 0 && !w.Any(x => x.N == "تعالي" || x.N == "سبحانه" || x.N == "قوله")) { i += Math.Max(1, w.Count - 6); continue; }
-      var best = q.M.Search(w.Select(x => x.N).ToList(), 4).Where(x => x.M >= 5 && x.Info >= 24 && x.Errs <= x.M / 4 || x.M >= 3 && x.Errs <= 1 && Inside(text, w[x.Qs].S)).OrderBy(x => x.Qs).ThenByDescending(x => x.Score).FirstOrDefault();
+    var t = Ar.Tokens(text); var r = new List<Suggestion>(); int at = 0;
+    foreach (Match m in Regex.Matches(text, "﴿[^﴿﴾]*﴾?")) { Scan(text, t.Where(x => x.S >= at && x.E <= m.Index).ToList(), many, false, r); foreach (Match g in Regex.Matches(m.Value, "(?:(?!…|\\.\\.)[^﴿﴾])+")) { var z = g.Value.Trim(); if (z.IndexOf(' ') > 0 && q.Exact(z) is int[] x1) { int s = m.Index + g.Index + g.Value.IndexOf(z, StringComparison.Ordinal); r.Add(new Suggestion { Kind = "quran", Start = s, End = s + z.Length, Typed = z, Ws = x1[0], We = x1[1] }); } else Scan(text, t.Where(x => x.S >= m.Index + g.Index && x.E <= m.Index + g.Index + g.Length).ToList(), false, true, r); } at = m.Index + m.Length; }
+    Scan(text, t.Where(x => x.S >= at).ToList(), many, false, r); return r.OrderBy(x => x.Start).ToList();
+  }
+  void Scan(string text, List<Tok> t, bool many, bool marked, List<Suggestion> r) {
+    int i = 0, wide = marked ? 90 : 40, least = marked ? 3 : 4; while (i < t.Count) {
+      var w = t.Skip(i).Take(wide).ToList(); if (w.Count < least) break;
+      if (many && !q.Trace(w) && !w.Any(x => x.N == "تعالي" || x.N == "سبحانه" || x.N == "قوله")) { i += Math.Max(1, w.Count - 6); continue; }
+      var best = q.M.Search(w.Select(x => x.N).ToList(), 4).Where(x => x.M >= 5 && x.Info >= 24 && x.Errs <= x.M / 4 || marked && x.M >= Math.Min(3, w.Count - 1) && x.Errs <= Math.Max(1, x.M / 3)).OrderByDescending(x => x.Score).FirstOrDefault();
       if (best == null) { i += Math.Max(1, w.Count > 20 ? 20 : w.Count); continue; }
+      if (best.Qs > least) Scan(text, w.Take(best.Qs).ToList(), many, marked, r);
       int s = w[best.Qs].S, e = w[best.Qe].E; r.Add(new Suggestion { Kind = "quran", Start = s, End = e, Typed = text.Substring(s, e - s), Ws = best.Ds, We = best.De, Fix = Strict(text.Substring(s, e - s)) is string z && z != Strict(q.Text(best.Ds, best.De, false, false)) && z != Strict(q.Text(best.Ds, best.De, true, false)) }); i += best.Qe + 1;
     }
-    return r;
   }
-  static bool Inside(string t, int p) { int o = t.LastIndexOf('﴿', Math.Min(p, t.Length - 1)); return o >= 0 && t.IndexOf('﴾', o) is int c && (c < 0 || c >= p); }
 }
 /// أخطاء ترقيم ومسافات تُعرف بقاعدة، بلا ذكاء اصطناعي
 public static class Punct {

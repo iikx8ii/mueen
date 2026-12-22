@@ -71,6 +71,7 @@ async function proofView(){
 const NAMES={short:'مختصر',sharia:'الكتب الشرعية',chicago:'Chicago',apa:'APA',mla:'MLA',ieee:'IEEE'},ABOUT={short:'اسم الكتاب ورقم الحديث أو الصفحة، في الحاشية.',sharia:'المؤلف والكتاب والمحقق والناشر عند أول ذكر، ثم مختصرًا، في الحاشية.',chicago:'بيانات كاملة في الحاشية عند أول ذكر، ثم مختصرة.',apa:'المؤلف والسنة بين قوسين داخل النص.',mla:'المؤلف والموضع بين قوسين داخل النص.',ieee:'رقم بين معقوفين داخل النص، بترتيب الظهور.'};
 const head=(t,to)=>el('div',{class:'head'},el('button',{class:'x','aria-label':'رجوع',title:'رجوع',onclick:()=>show('book',to)},icon.back()),el('h2',{},t));
 const pl=(n,one,two,few,many)=>n===1?one:n===2?two:num(n)+' '+(n%100>=3&&n%100<=10?few:many);
+const both=r=>[r.ayat&&pl(r.ayat,'آية واحدة','آيتان','آيات','آية'),r.ahadith&&pl(r.ahadith,'حديث واحد عرفته','حديثان عرفتهما','أحاديث عرفتها','حديثًا عرفته')].filter(Boolean).join(' و');
 async function bookView(v){
   if(BOOK[v])return BOOK[v]();const id=run,row=(t,s,to)=>el('button',{class:'row',onclick:()=>show('book',to)},el('span',{},t,el('small',{},s)),icon.back());
   m.append(el('div',{class:'menu'},row('افحص الكتاب كله','الآيات وأرقامها، وألفاظ الأحاديث، وما بقي للمراجعة','check'),row('الحواشي وقائمة المراجع','أسلوب واحد للكتاب كله، وقائمة في آخره','refs'),row('فهرس الآيات والأحاديث','بأرقام الصفحات، ويُحدَّث بضغطة','index'),row('المحفوظات','نصوص تعود إليها كثيرًا','saved')),out);fit();
@@ -78,12 +79,12 @@ async function bookView(v){
 const BOOK={
   async check(){
     m.append(head('فحص الكتاب'),out);const id=++run;put(wait('أقرأ الكتاب…'));const r=await call('bookcheck');if(id!==run)return;if(r.error)return put(err(r));const all=r.issues;let k=0,done=0,n=all.length;
-    const seen=`فيه ${pl(r.ayat,'آية واحدة','آيتان','آيات','آية')} و${pl(r.ahadith,'حديث واحد عرفته','حديثان عرفتهما','أحاديث عرفتها','حديثًا عرفته')}.`;
+    const has=both(r),seen=has?'فيه '+has+'.':'لم أجد فيه آية ولا حديثًا أعرفه.';
     const step=()=>{if(k>=all.length){call('open');return put(msg(n?(done?`انتهينا. صُحح ${num(done)} من ${num(n)}.`:'انتهينا. تركت الكتاب كما هو.'):'لم أجد خطأ',seen,r.skip>0&&' '+pl(r.skip,'فقرة واحدة فيها حقول لم أفحصها.','فقرتان فيهما حقول لم أفحصهما.','فقرات فيها حقول لم أفحصها.','فقرة فيها حقول لم أفحصها.')),el('div',{class:'note'},'الفحص يقارن الآيات بالمصحف، والأحاديث بالكتب الستة والموطأ. لا يحكم على ما سواها.'),el('div',{class:'acts'},el('button',{class:'go',onclick:()=>bye(300)},'تم')))}
       const e=all[k],bad=el('div',{class:'weak'}),next=()=>{k++;step();out.inert=true;setTimeout(()=>out.inert=false,500)};call('bookgo',{id:e.id});
       const fix=async()=>{const r=await call('bookfix',{id:e.id});if(r.error){bad.textContent=r.message;return fit()}done++;next()},leave=async()=>{await call('bookleave',{id:e.id});next()};
       put(el('div',{class:'count',style:`--p:${(k+1)/n*100}%`},`${num(k+1)} من ${num(n)}`,el('i')),el('div',{class:'ref'},'صفحة '+num(e.page)),el('div',{class:'ctx'},e.pre,...(e.bad?.length?e.wrong.split(' ').flatMap((w,i)=>[i?' ':'',e.bad.includes(i)?el('del',{},w):w]):[el(e.right?'del':'mark',{},e.wrong)]),e.post),e.right&&el('div',{class:'fix'+(e.aya&&set.Uthmani?' aya':'')},e.right),el('div',{class:'ref'},e.why),bad,
-        el('div',{class:'acts big'},e.right?el('button',{class:'go',onclick:fix},'صحّح'):el('button',{class:'go',onclick:leave},'التالي'),e.right?el('button',{class:'alt',onclick:leave},'اتركها'):e.q&&el('button',{class:'alt',onclick:()=>show('hadith',e.q)},'ابحث عنه')))};step();
+        el('div',{class:'acts big'},e.right?el('button',{class:'go',onclick:fix},'صحّح'):el('button',{class:'go',onclick:leave},'التالي'),e.right?el('button',{class:'alt',onclick:leave},'اتركها'):e.q&&el('button',{class:'alt',onclick:()=>show(e.kind==='noaya'?'quran':'hadith',e.q)},'ابحث عنه')))};step();
   },
   async refs(){
     m.append(head('الحواشي وقائمة المراجع'),out);const id=++run;put(wait('أقرأ حواشي الكتاب…'));const[st,o]=[await call('styles'),await call('book')];if(id!==run)return;if(o.error)return put(err(o));
@@ -97,12 +98,12 @@ const BOOK={
   },
   async add(){
     m.append(head('حاشية من كتاب عندك','refs'),out);const id=++run,l=await call('srcs');if(id!==run)return;const f=el('input',{placeholder:'اسم الكتاب أو المؤلف','aria-label':'ابحث في كتبك'}),box=el('div'),norm=s=>s.replace(/[\u064b-\u0652]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه');
-    const draw=()=>{const q=norm(f.value.trim());box.replaceChildren(...l.filter(s=>norm(s.title+' '+s.short+' '+s.author).includes(q)).slice(0,8).map(s=>el('div',{class:'src'},el('div',{},s.title,el('div',{class:'ref'},s.short||s.author)),el('button',{class:'alt',onclick:()=>page(s)},'اختره'))));fit()};f.oninput=draw;
+    const draw=()=>{const q=norm(f.value.trim());box.replaceChildren(...l.filter(s=>norm(s.title+' '+s.short+' '+s.author).includes(q)).slice(0,8).map(s=>el('div',{class:'src'},el('div',{},s.title,el('div',{class:'ref'},s.short||s.author)),el('button',{class:'alt',onclick:()=>page(s)},'اختره'))));if(!box.firstChild)box.append(msg('ليس في كتبك','أضفه من «كتاب جديد» مرة واحدة، ثم تجده هنا.'));fit()};f.oninput=draw;
     const page=s=>{const p=el('input',{placeholder:'مثل 2/153 أو 45','aria-label':'الجزء والصفحة',inputmode:'numeric'}),bad=el('div',{class:'weak'}),go=async()=>{const r=await call('srcput',{id:s.id,page:p.value});if(r.error){bad.textContent=r.message;return fit()}bye(400)};p.onkeydown=e=>{if(e.key==='Enter')go()};put(el('div',{class:'plain'},s.title),el('div',{class:'ref'},'الجزء والصفحة'),el('div',{class:'ask',style:'margin-top:.3rem'},p,el('button',{class:'go',onclick:go},'ضع الحاشية')),bad,el('div',{class:'ref',style:'margin-top:.6rem'},'تُوضع في مكان المؤشر في الوورد.'));p.focus()};
     put(el('div',{class:'ask'},f,el('button',{class:'alt',onclick:()=>form({},'add')},'كتاب جديد')),box);draw();f.focus();
   },
   async index(){
-    m.append(head('فهرس الآيات والأحاديث'),out);const go=async()=>{const id=++run;put(wait('أجمع الآيات والأحاديث…'));const r=await call('bookindex');if(id!==run)return;put(r.error?err(r):msg('الفهرس في آخر الكتاب',`${pl(r.ayat,'آية واحدة','آيتان','آيات','آية')} و${pl(r.ahadith,'حديث واحد','حديثان','أحاديث','حديثًا')}.`,el('div',{},'للتراجع: Ctrl+Z في الوورد.')),el('div',{class:'acts'},el('button',{class:'go',onclick:()=>bye(300)},'تم')))};
+    m.append(head('فهرس الآيات والأحاديث'),out);const go=async()=>{const id=++run;put(wait('أجمع الآيات والأحاديث…'));const r=await call('bookindex');if(id!==run)return;put(r.error?err(r):msg('الفهرس في آخر الكتاب','فيه '+both(r)+'.',el('div',{},'للتراجع: Ctrl+Z في الوورد.')),el('div',{class:'acts'},el('button',{class:'go',onclick:()=>bye(300)},'تم')))};
     put(el('div',{},'أجمع آيات الكتاب بترتيب المصحف، والأحاديث بترتيب الحروف، وأكتب صفحة كل منها في آخر الكتاب. إذا تغيّر الكتاب فاضغط مرة ثانية ليُحدَّث الفهرس في مكانه.'),el('div',{class:'acts'},el('button',{class:'go',onclick:go},'اكتب الفهرس')));
   },
   async saved(){
@@ -116,7 +117,7 @@ function form(s,to){
 }
 // ---------- ربط كلود من داخل النافذة
 function linkRow(small){
-  const st=el('small',{},'أتحقق من الربط…'),lb=el('button',{class:'go',hidden:true},'ربط كلود'),more=el('div'),code=el('input',{placeholder:'الصق الرمز هنا','aria-label':'رمز الدخول'}),box=el('div',{},el('div',{class:'row'},el('span',{},'حساب كلود',st),lb),more);let going=false;
+  const st=el('small',{},'أتحقق من الربط…'),lb=el('button',{class:small?'go calm':'go',hidden:true},'ربط كلود'),more=el('div'),code=el('input',{placeholder:'الصق الرمز هنا','aria-label':'رمز الدخول'}),box=el('div',{class:'linked'},el('div',{class:'row'},el('span',{},'حساب كلود',st),lb),more);let going=false;
   const look=async()=>{if(!box.isConnected||going)return;const r=await call('claude');if(going)return;st.textContent={ok:'مربوط ويعمل',login:'غير مسجل الدخول',missing:'لم يُربط بعد'}[r.state];st.className=r.state==='ok'?'ok':'no';lb.hidden=r.state==='ok';fit()};
   const follow=async()=>{let had='';for(;going&&box.isConnected;await pause(700)){const s=await call('linkstate');if(s.step==='install'&&had!=='i'){had='i';st.textContent='أنزّل كلود من موقعه الرسمي. قد يأخذ دقائق…'}
     if(s.step==='login'&&had!=='l'+!!s.url){had='l'+!!s.url;st.textContent='فُتحت صفحة كلود في المتصفح. سجّل الدخول ووافق، ثم ارجع إلى هنا.';if(s.url)more.replaceChildren(el('div',{class:'ref'},'لم تفتح الصفحة؟ ',el('button',{class:'alt',onclick:()=>call('url',{url:s.url,stay:true})},'افتحها')),el('div',{class:'code'},code,el('button',{class:'alt',onclick:()=>{call('linkcode',{code:code.value});code.value=''}},'أرسل الرمز')),el('div',{class:'ref'},'إن أعطتك الصفحة رمزًا فالصقه في الخانة. وإن لم تعطك فلا حاجة إليه.'));fit()}
@@ -130,7 +131,7 @@ function helloView(){
     el('li',{},el('b',{},'اكتب في الوورد كعادتك'),'إذا كتبت آية أو حديثًا ظهرت بطاقة صغيرة بالنص الصحيح. وغير ذلك لا يظهر مُعين إلا حين تضغط زره.'),
     el('li',{},el('b',{},'زران داخل الوورد'),K(0),' يفتح مُعين، و',K(1),' تتكلم فيكتب عنك.'),
     el('li',{},el('b',{},'المكتبة الشاملة موصولة من الآن'),'يبحث مُعين في كتبها عبر الإنترنت، بلا تسجيل ولا خطوة منك. أما الدرر السنية فيفتح لك صفحتها حين تطلب.'),
-    el('li',{},linkRow(),el('div',{class:'ref'},'للسؤال وتصحيح الإملاء والكتابة بالكلام. البحث في القرآن والحديث يعمل بدونه.'))),
+    el('li',{},linkRow(true),el('div',{class:'ref'},'للسؤال وتصحيح الإملاء والكتابة بالكلام. البحث في القرآن والحديث يعمل بدونه.'))),
     el('div',{class:'acts big'},el('button',{class:'go',onclick:()=>call('tour')},'ابدأ الجولة'),el('button',{class:'alt',onclick:()=>bye(300)},'لاحقًا'))));fit();
 }
 function setView(){
