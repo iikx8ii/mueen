@@ -14,6 +14,8 @@ jobs:
       - run: dotnet run --project test/Dev -c Release -- auto .
       - run: dotnet run --project test/Dev -c Release -- word .
       - run: dotnet run --project test/Dev -c Release -- talk .
+      - run: dotnet run --project test/Dev -c Release -- book .
+      - run: dotnet build test/Real -c Release
       - run: dotnet build src/App -c Release
       - name: البرنامج نفسه يعمل على ويندوز ويقرأ بياناته
         shell: pwsh
