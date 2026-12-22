@@ -39,7 +39,7 @@ class Main1 : ApplicationContext {
     tick = new System.Windows.Forms.Timer { Interval = 1000 }; tick.Tick += Tick; tick.Start(); ThreadPool.RegisterWaitForSingleObject(wake, (o, t) => ui.Post(_ => Open(null), null), null, -1, false); if (!quietStart) Open(null);
   }
   /// ينفذ الآن إن كان جاهزًا، وإلا حمّل ثم نفّذ آخر ما طُلب
-  void When(Action f) { if (ready) { f(); return; } pend = f; Load(); if (!ready && moment == null) { moment = new Moment(); moment.Show(); } }
+  void When(Action f) { if (ready) { f(); return; } pend = f; if (moment == null) { moment = new Moment(); moment.Show(); moment.Refresh(); } Load(); }
   Moment moment;
   /// أول فتح قد يأخذ ثواني: كلمة صغيرة تقول إن الضغطة وصلت
   class Moment : Form {
