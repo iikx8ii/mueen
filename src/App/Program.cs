@@ -39,14 +39,21 @@ class Main1 : ApplicationContext {
     tick = new System.Windows.Forms.Timer { Interval = 1000 }; tick.Tick += Tick; tick.Start(); ThreadPool.RegisterWaitForSingleObject(wake, (o, t) => ui.Post(_ => Open(null), null), null, -1, false); if (!quietStart) Open(first ? new JObject { ["tab"] = "hello" } : null);
   }
   /// ينفذ الآن إن كان جاهزًا، وإلا حمّل ثم نفّذ آخر ما طُلب
-  void When(Action f) { if (ready) { f(); return; } pend = f; Load(); }
+  void When(Action f) { if (ready) { f(); return; } pend = f; Load(); if (!ready && moment == null) { moment = new Moment(); moment.Show(); } }
+  Moment moment;
+  /// أول فتح قد يأخذ ثواني: كلمة صغيرة تقول إن الضغطة وصلت
+  class Moment : Form {
+    public Moment() { var k = Native.Scale(Cursor.Position); FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; BackColor = Color.FromArgb(0x1b, 0x3a, 0x73); Size = new Size((int)(320 * k), (int)(72 * k)); var a = Screen.FromPoint(Cursor.Position).WorkingArea; Location = new Point(a.Left + (a.Width - Width) / 2, a.Top + a.Height / 5); Controls.Add(new Label { Dock = DockStyle.Fill, Text = "لحظة، أجهّز مُعين…", RightToLeft = RightToLeft.Yes, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.FromArgb(0xec, 0xd9, 0xa8), Font = new Font("Segoe UI", 24 * (float)k, FontStyle.Regular, GraphicsUnit.Pixel) }); }
+    protected override bool ShowWithoutActivation => true;
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000080; return p; } }
+  }
   async void Load() {
     if (loading || ready) return; loading = true; try {
       chip = new ChipForm("chip.html", Handle); voice = new ChipForm("voice.html", Handle); tourCard = new ChipForm("tour.html", Handle); panel = new WebForm("panel.html", 560, Handle) { Sleeps = true }; chip.Dead = voice.Dead = tourCard.Dead = panel.Dead = Restart;
-      asst = await Task.Run(() => new Assistant(Path.Combine(root, "data"), Path.Combine(root, "prompts"), Path.Combine(user, "claude"), set, word)); ear = new Ear(new EarModel(Path.Combine(user, "voice"), Native.Memory() < 7), Path.Combine(root, "data", "silero_vad.onnx")); talk = new Talker(ear, ear.Model, new Mic(), (op, a) => Task.Run(() => asst.Do(op, a))) { Send = Say, Open = d => ui.Post(_ => Open(d), null), Idle = () => used = DateTime.UtcNow };
+      var shown = panel.Start(root, user); asst = await Task.Run(() => new Assistant(Path.Combine(root, "data"), Path.Combine(root, "prompts"), Path.Combine(user, "claude"), set, word)); ear = new Ear(new EarModel(Path.Combine(user, "voice"), Native.Memory() < 7), Path.Combine(root, "data", "silero_vad.onnx")); talk = new Talker(ear, ear.Model, new Mic(), (op, a) => Task.Run(() => asst.Do(op, a))) { Send = Say, Open = d => ui.Post(_ => Open(d), null), Idle = () => used = DateTime.UtcNow };
       tour = new Tour(asst, word, word, d => ui.Post(_ => TourSay(d), null), (d, s) => ui.Post(_ => Suggest(d, s), null), () => ui.Post(_ => chip.Hide(), null));
-      foreach (var f in new WebForm[] { chip, voice, tourCard, panel }) await f.Start(root, user); ready = true; var p = pend; pend = null; p?.Invoke();
-    } catch (Exception e) { Log.Write("boot", e); loading = false; broken = true; if (pend == null) return; pend = null; MessageBox.Show("لم يبدأ مُعين. التفاصيل في الملف:\n" + Log.File, "مُعين"); }
+      await shown; await Task.WhenAll(chip.Start(root, user), voice.Start(root, user), tourCard.Start(root, user)); ready = true; moment?.Close(); moment = null; var p = pend; pend = null; p?.Invoke();
+    } catch (Exception e) { Log.Write("boot", e); moment?.Close(); moment = null; loading = false; broken = true; if (pend == null) return; pend = null; MessageBox.Show("لم يبدأ مُعين. التفاصيل في الملف:\n" + Log.File, "مُعين"); }
   }
   // ---------- الأزرار: تعمل والوورد أمامه فقط، فلا تعارض برنامجًا آخر
   static readonly uint[] vk = { 0x78, 0x77 };
