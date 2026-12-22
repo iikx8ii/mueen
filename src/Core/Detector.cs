@@ -85,13 +85,13 @@ public static class Punct {
   static readonly (string rx, Func<Match, string> to, string why)[] R = {
     ("إنشاء الله", m => "إن شاء الله", "«إن شاء» كلمتان"),
     ("(?<=[ء-ي\\u064b-\\u0652)»]) +(?=[،؛؟!:.](?![.]))", m => "", "لا مسافة قبل علامة الترقيم"),
-    ("(?<=[ء-ي\\u064b-\\u0652)»]),(?![0-9٠-٩])", m => "،", "الفاصلة العربية"), ("(?<=[ء-ي\\u064b-\\u0652)»]);", m => "؛", "الفاصلة المنقوطة العربية"), ("(?<=[ء-ي\\u064b-\\u0652)»] ?)\\?", m => "؟", "علامة الاستفهام العربية"),
+    ("(?<=[ء-ي\\u064b-\\u0652)»]) *,(?![0-9٠-٩])", m => "،", "الفاصلة العربية"), ("(?<=[ء-ي\\u064b-\\u0652)»]) *;", m => "؛", "الفاصلة المنقوطة العربية"), ("(?<=[ء-ي\\u064b-\\u0652)»]) *\\?", m => "؟", "علامة الاستفهام العربية"),
     ("(?<=[ء-ي\\u064b-\\u0652][،؛؟:!])(?=[ء-ي])", m => " ", "مسافة بعد علامة الترقيم"), ("(?<=[ء-ي\\u064b-\\u0652]{3}\\.)(?=[ء-ي]{2})", m => " ", "مسافة بعد النقطة"),
     ("(?<=[ء-ي،؛؟:.!)»\\u064b-\\u0652]) {2,}(?=[ء-ي(«﴿])", m => " ", "مسافة واحدة تكفي"), ("(?<= )و (?=[ء-ي]{2})", m => "و", "الواو تتصل بما بعدها") };
   public static List<Edit> Check(string t, List<int[]> keep) {
     var r = new List<Edit>();
     foreach (var x in R) foreach (Match m in Regex.Matches(t, x.rx)) { if (keep.Any(k => m.Index < k[1] && m.Index + m.Length > k[0])) continue; if (r.Any(o => o.Start < m.Index + m.Length && m.Index < o.End)) continue;
-      r.Add(new Edit { Kind = "punct", Start = m.Index, End = m.Index + m.Length, Wrong = m.Value, Right = x.to(m) + (m.Value.Length == 1 && ",;?".IndexOf(m.Value[0]) >= 0 && m.Index + 1 < t.Length && char.IsLetter(t[m.Index + 1]) ? " " : ""), Why = x.why }); }
+      r.Add(new Edit { Kind = "punct", Start = m.Index, End = m.Index + m.Length, Wrong = m.Value, Right = x.to(m) + (m.Value != "" && ",;?".IndexOf(m.Value[m.Value.Length - 1]) >= 0 && m.Index + m.Length < t.Length && char.IsLetter(t[m.Index + m.Length]) ? " " : ""), Why = x.why }); }
     return r;
   }
 }

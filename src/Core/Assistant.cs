@@ -126,7 +126,7 @@ public partial class Assistant {
     foreach (var v in vs.Where(v => v.Fix && !Marked(v.Typed))) { var right = quran.Text(v.Ws, v.We, Set.Uthmani, false); edits.Add(new Edit { Kind = "aya", Start = v.Start, End = v.End, Wrong = v.Typed, Right = right, Why = (quran.Whole(v.Ws, v.We) ? "الآية كما في المصحف، " : "جزء من الآية كما في المصحف، ") + quran.Ref(v.Ws, v.We), Bad = Differ(v.Typed, quran.Text(v.Ws, v.We, false, false)) }); }
     edits.AddRange(Punct.Check(text, keep)); JObject warn = null;
     cts?.Cancel(); var my = cts = new CancellationTokenSource(); status = "أراجع النص";
-    try { foreach (var e in Locate(text, keep, await claude.Proof(Mask(text, keep), my.Token))) if (!edits.Any(o => o.Start < e.End && e.Start < o.End || o.Start == e.Start && o.End == e.End)) edits.Add(e); }
+    try { if (Login != null && await Login() is string st && st != "ok") throw new ClaudeError(st, "كلود غير مربوط."); foreach (var e in Locate(text, keep, await claude.Proof(Mask(text, keep), my.Token))) if (!edits.Any(o => o.Start < e.End && e.Start < o.End || o.Start == e.Start && o.End == e.End)) edits.Add(e); }
     catch (ClaudeError e) { warn = Err(e.Code, e.Message); } finally { if (cts == my) status = ""; }
     edits = edits.OrderBy(e => e.Start).ToList(); for (int i = 0; i < edits.Count; i++) edits[i].Id = i.ToString();
     return new JObject { ["edits"] = new JArray(edits.Select(e => { int a = Math.Max(0, e.Start - 45), b = Math.Min(text.Length, e.End + 45); if (a > 0) { int sp = text.IndexOf(' ', a); if (sp >= 0 && sp < e.Start) a = sp + 1; } if (b < text.Length) { int sp = text.LastIndexOf(' ', b - 1); if (sp > e.End) b = sp; }
