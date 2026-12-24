@@ -112,8 +112,8 @@ class Main1 : ApplicationContext {
   async void Tick(object o, EventArgs e) {
     var fg = Native.GetForegroundWindow(); bool w = Native.IsWord(fg), mine = Form.ActiveForm != null; if (w) wordWnd = Native.WordWnd = fg; bool talking = ready && talk.Active;
     Hot(w || mine); int pace = w || mine || talking ? 300 : 1000; if (tick.Interval != pace) tick.Interval = pace; var t0 = DateTime.UtcNow; if (w) seen = t0; if (!ready) { if (w && !broken) Load(); return; }
-    if (w && !warm && ear.Model.LiveReady && !ear.Model.Light) { warm = true; var _ = Task.Run(() => { try { ear.Warm(); } catch (Exception x) { Log.Write("warm", x); } }); } // نجهّز السماع السريع والوورد مفتوح
-    if (!talking && t0 - used > TimeSpan.FromMinutes(5)) { used = DateTime.MaxValue; var _ = Task.Run(() => ear.Rest(false)); } if (!talking && warm && t0 - seen > TimeSpan.FromMinutes(5)) { warm = false; var _ = Task.Run(() => ear.Rest()); }
+    if (w && !warm && set.Voice == "device" && ear.Model.LiveReady && !ear.Model.Light) { warm = true; var _ = Task.Run(() => { try { ear.Warm(); } catch (Exception x) { Log.Write("warm", x); } }); } // نجهّز السماع السريع والوورد مفتوح
+    if (!talking && !holds && t0 - used > TimeSpan.FromMinutes(set.Voice == "device" ? 5 : 1)) { used = DateTime.MaxValue; bool all = set.Voice != "device"; var _ = Task.Run(() => { ear.Rest(all); if (all) GC.Collect(); }); } if (!talking && warm && t0 - seen > TimeSpan.FromMinutes(5)) { warm = false; var _ = Task.Run(() => ear.Rest()); }
     if (!w && !mine && !talking && !panel.Up && !tour.On && t0 - seen > TimeSpan.FromMinutes(20)) { seen = t0; if (!WordOpen()) { Restart(); return; } }
     if (w && set.Updates && update == null && t0 - asked > TimeSpan.FromHours(24)) { asked = t0; var _ = Task.Run(async () => update = await Updater.Check(typeof(Main1).Assembly.GetName().Version)); }
     if (holding || tour.On) return; if (!w) { if (chip.Visible && !mine) chip.Hide(); if (!mine) lost = null; return; } if (Native.Pressed(0x20)) spaced = true; if (Native.Pressed(1)) { clicked = true; spaced = false; }
@@ -136,7 +136,7 @@ class Main1 : ApplicationContext {
   static void Place(WebForm f, Snap s) { if (s != null && (s.X != 0 || s.Y != 0)) { f.Anchor = new Point(s.X, s.Y); f.LineH = Math.Max(16, s.H); } else { var a = Screen.FromPoint(Cursor.Position).WorkingArea; f.Anchor = new Point(a.Left + a.Width / 2 + 250, a.Top + a.Height / 5); f.LineH = 0; } f.Reset(); }
   void Open(JObject d) => When(() => {
     if (tour.On) return; set.Opens++; set.Save(); chip.Hide(); var at = wordWnd != IntPtr.Zero ? Screen.FromHandle(wordWnd) : Screen.FromPoint(Cursor.Position);
-    panel.Raise(at.WorkingArea); Native.Above(panel.Handle); under = false; Native.Front(panel.Handle); panel.Activate(); panel.Web.Focus(); hand.Start(); panel.Send("open", d ?? new JObject());
+    panel.Raise(at.WorkingArea); Native.Above(panel.Handle); under = false; Native.Front(panel.Handle); panel.Activate(); panel.Web.Focus(); hand.Start(); if (set.Voice == "claude" && model.LiveReady) { used = DateTime.UtcNow; var _ = Task.Run(() => { try { ear.Warm(); } catch (Exception e) { Log.Write("warm", e); } }); } panel.Send("open", d ?? new JObject());
   });
   /// يعود إلى أيقونته في الشريط، ويعود التركيز إلى الوورد
   void ClosePanel() { bool back = Form.ActiveForm == panel; panel.Rest(); if (back && wordWnd != IntPtr.Zero) Native.SetForegroundWindow(wordWnd); }
