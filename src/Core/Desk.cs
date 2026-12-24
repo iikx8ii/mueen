@@ -89,6 +89,8 @@ public partial class Assistant {
       case "save": return Save1(a);
       case "unsave": { int i = (int)a["k"]; if (i >= 0 && i < saved.Count) { saved.RemoveAt(i); Keep("saved.json", saved); } return Ok; }
       case "tafsir": return await Tafsir((int)a["s"], (int)a["a"]);
+      case "quotecheck": return await QuoteCheck((string)a["q"], (string)a["book"]);
+      case "quoteput": return QuotePut((int?)a["i"] ?? -1, (bool?)a["fix"] == true);
       case "hadithmore": return await More((string)a["q"] ?? "");
       default: return null;
     }
@@ -164,7 +166,7 @@ public partial class Assistant {
   // ---------- المحفوظات
   JToken Save1(JObject a) {
     JObject x; var kind = (string)a["type"]; if (kind == "sel") { var s = word.Read(false); var t = (s?.Sel ?? "").Replace("\u0002", "").Trim(); if (t == "") return Err("empty", "حدّد في الوورد النص الذي تريد حفظه، ثم اضغط الزر."); x = new JObject { ["type"] = "mine", ["text"] = t }; }
-    else if (kind == "quote") { int i = (int)a["i"]; if (i < 0 || i >= verified.Count) return Moved; x = (JObject)verified[i].DeepClone(); } else x = new JObject { ["type"] = kind, ["q"] = (string)a["part"] ?? (string)a["text"], ["text"] = a["text"] };
+    else if (kind == "quote") { int i = (int)a["i"]; if (i < 0 || i >= verified.Count) return Moved; x = (JObject)verified[i].DeepClone(); x["type"] = "quote"; } else x = new JObject { ["type"] = kind, ["q"] = (string)a["part"] ?? (string)a["text"], ["text"] = a["text"] };
     if (!saved.Any(y => (string)y["text"] == (string)x["text"] && (string)y["src"] == (string)x["src"])) { saved.Insert(0, x); Keep("saved.json", saved); } return Ok;
   }
   JObject Revive(JObject x, int k) {
