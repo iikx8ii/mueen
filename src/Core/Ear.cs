@@ -32,7 +32,7 @@ public class Ear {
   static string Ours(string t) => System.Text.RegularExpressions.Regex.Replace(t, "[\u3000-\u9fff\uac00-\ud7af\u0400-\u04ff\u0e00-\u0e7f]+", " ").Trim();
   public void Cancel() { var s = now; now = null; if (s != null) { s.Dead = true; s.End(); } }
   /// يجهّز السماع السريع قبل أول ضغطة، فيظهر الكلام من أول كلمة
-  public void Warm() { if (model.Ready) lock (gate2) Load2(); }
+  public void Warm() { if (model.LiveReady) lock (gate2) Load2(); }
   /// هل يعمل المحرك على هذا الجهاز؟ لا يحتاج إلى تنزيل السماعة
   public static bool Probe(string vadFile) { var c = new VadModelConfig(); c.SileroVad.Model = vadFile; c.SampleRate = Rate; using (var v = new VoiceActivityDetector(c, 5)) { v.AcceptWaveform(new float[Win]); return !v.IsSpeechDetected(); } }
   /// يحرر الذاكرة بعد طول السكوت
@@ -70,10 +70,14 @@ public class EarModel {
   static readonly Pack[] Real = { new Pack { Name = "live", Url = Base + "sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10.tar.bz2", Sha = "b2365f521a4e68cef277d37add05e05688e087ebfd93435d53740125a96b24b0", Size = 259067783 }, new Pack { Name = "whisper-turbo", Url = Base + "sherpa-onnx-whisper-turbo.tar.bz2", Sha = "b11acbbcd660b44a8e0df33724feb5aaa709cf65668f2823d59f656312544f22", Size = 563790207 } };
   /** جهاز ذاكرته قليلة: السماع السريع وحده */ public readonly bool Light;
   public EarModel(string dir, bool light = false, params Pack[] packs) { this.dir = dir; Light = light; this.packs = packs.Length > 0 ? packs : light ? Real.Take(1).ToArray() : Real; } public long Megabytes => packs.Sum(p => p.Size) / 1000000 / 10 * 10;
-  public string Dir(int i) => Path.Combine(dir, packs[i].Name); bool Has(int i) => File.Exists(Path.Combine(Dir(i), "ok")); public bool Ready => Enumerable.Range(0, packs.Length).All(Has);
+  public string Dir(int i) => Path.Combine(dir, packs[i].Name); bool Has(int i) => File.Exists(Path.Combine(Dir(i), "ok")); public bool Ready => Enumerable.Range(0, packs.Length).All(Has); /** السريع وحده: يكفي ليظهر الكلام أثناء النطق */ public bool LiveReady => Has(0);
   public volatile int Percent; public volatile bool Busy; public volatile string Error = "";
-  public async Task Get(CancellationToken ct) {
-    if (Ready || Busy) return; Busy = true; Error = ""; try { long all = packs.Sum(p => p.Size), before = 0; for (int i = 0; i < packs.Length; before += packs[i++].Size) if (!Has(i)) await Fetch(packs[i], Dir(i), n => Percent = (int)((before + n) * 97 / all), ct); Percent = 100; } catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+  Task job = Task.CompletedTask; readonly object one = new object();
+  /// live: السريع وحده. وإن كان تنزيل يجري في الخلفية انتظرناه ثم أكملنا ما بقي، فلا ينزل الملف مرتين
+  public Task Get(CancellationToken ct, bool live = false) { lock (one) { var was = job; return job = Next(was, ct, live); } }
+  async Task Next(Task was, CancellationToken ct, bool live) {
+    while (!was.IsCompleted) { if (ct.IsCancellationRequested) { await was; return; } await Task.WhenAny(was, Task.Delay(300)); }
+    if (live ? LiveReady : Ready) return; Percent = 0; Busy = true; Error = ""; try { int n1 = live ? 1 : packs.Length; long all = packs.Take(n1).Sum(p => p.Size), before = 0; for (int i = 0; i < n1; before += packs[i++].Size) if (!Has(i)) await Fetch(packs[i], Dir(i), n => Percent = (int)((before + n) * 97 / all), ct); Percent = 100; } catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     catch (Exception e) when (e is HttpRequestException || e is IOException || e is OperationCanceledException || e is InvalidDataException || e is UnauthorizedAccessException || e is System.ComponentModel.Win32Exception) { Error = e is InvalidDataException ? e.Message : "انقطع التنزيل. تأكد من الإنترنت ثم أعد المحاولة، وسيكمل من حيث توقف."; } finally { Busy = false; }
   }
   async Task Fetch(Pack k, string to, Action<long> at, CancellationToken ct) {
@@ -87,7 +91,7 @@ public class EarModel {
     }
     bool good; using (var h = SHA256.Create()) using (var f = File.OpenRead(part)) good = BitConverter.ToString(h.ComputeHash(f)).Replace("-", "").ToLowerInvariant() == k.Sha; if (!good) { File.Delete(part); throw new InvalidDataException("وصل الملف تالفًا فحذفته. أعد المحاولة."); }
     var tmp = Path.Combine(dir, "new"); if (Directory.Exists(tmp)) Directory.Delete(tmp, true); Directory.CreateDirectory(tmp); bool win = Path.DirectorySeparatorChar == '\\';
-    using (var p = Process.Start(new ProcessStartInfo(win ? Path.Combine(Environment.SystemDirectory, "tar.exe") : "tar", "-xf \"" + part + "\" -C \"" + tmp + "\"") { UseShellExecute = false, CreateNoWindow = true })) { while (!p.WaitForExit(300)) if (ct.IsCancellationRequested) { p.Kill(); ct.ThrowIfCancellationRequested(); } if (p.ExitCode != 0) throw new InvalidDataException("لم يُفتح ملف السماعة. أعد المحاولة."); }
+    using (var p = Process.Start(new ProcessStartInfo(win ? Path.Combine(Environment.SystemDirectory, "tar.exe") : "tar", "-xf \"" + part + "\" -C \"" + tmp + "\"") { UseShellExecute = false, CreateNoWindow = true })) { try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } while (!p.WaitForExit(300)) if (ct.IsCancellationRequested) { p.Kill(); ct.ThrowIfCancellationRequested(); } if (p.ExitCode != 0) throw new InvalidDataException("لم يُفتح ملف السماعة. أعد المحاولة."); }
     if (Directory.Exists(to)) Directory.Delete(to, true); Directory.Move(Directory.GetDirectories(tmp).Single(), to); Directory.Delete(tmp, true); File.WriteAllText(Path.Combine(to, "ok"), k.Sha); File.Delete(part);
   }
 }

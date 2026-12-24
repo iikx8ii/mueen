@@ -42,10 +42,12 @@ public class Talker {
       // نص جاهز، كتبه بيده أو كتبه كلود من كلامه: يُصاغ ويوضع في الوورد
       case "talksay": { var q = ((string)a["q"] ?? "").Trim(); if (q == "") return new JObject { ["error"] = "empty", ["message"] = "اكتب أو تكلّم أولًا." }; if (st != St.Off) return new JObject { ["error"] = "busy", ["message"] = "ما زلت أكتب ما قبله. انتظر لحظة." }; int my = ++turn; panel = false; if (q != last) ear.Second = ""; said = q; Show("think"); Send(false, "heard", said); await Think(my); return ok; }
       case "compose": return await brain(op, new JObject { ["q"] = a["q"], ["q2"] = (string)a["q"] == last ? ear.Second : "" });
+      case "voicestate": { var w = Need(); w["ready"] = model.Ready; return w; }
+      case "voiceget": { var _ = model.Get(CancellationToken.None); return ok; } // في الخلفية: يكمل ولو أُغلقت النافذة
       case "talkagain": { int my = ++turn; Show("think"); Send(false, "heard", said); await Think(my); return ok; }
       case "talkhere": case "talkraw": case "talkundo": Result(await brain(op == "talkhere" ? "sayagain" : op == "talkraw" ? "sayraw" : "sayundo", a)); return ok;
       case "talkfind": Show("off"); Open(new JObject { ["tab"] = "ask", ["q"] = a["q"], ["go"] = true }); return ok;
-      case "mic": if (st != St.Off) return new JObject { ["error"] = "mic", ["message"] = "المايك مشغول الآن." }; if (!model.Ready) { await Begin(false); return new JObject { ["error"] = "need", ["message"] = "" }; } try { await Begin(true); return ok; } catch (MicError e) { return new JObject { ["error"] = "mic", ["message"] = e.Message }; }
+      case "mic": if (st != St.Off) return new JObject { ["error"] = "mic", ["message"] = "المايك مشغول الآن." }; if (!model.Ready) { var w = Need(); w["error"] = "need"; return w; } try { await Begin(true); return ok; } catch (MicError e) { return new JObject { ["error"] = "mic", ["message"] = e.Message }; }
       case "micstop": { if (st != St.Listen || !panel) return new JObject { ["text"] = "" }; st = St.Think; try { var t = last = await Hush(); return t == "" && !(bool)(a["quiet"] ?? false) ? new JObject { ["error"] = "mic", ["message"] = Deaf(sound) } : new JObject { ["text"] = t }; } finally { st = St.Off; Idle?.Invoke(); } }
       default: return null;
     }

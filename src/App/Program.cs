@@ -36,7 +36,7 @@ static class QuickWrite {
 class Main1 : ApplicationContext {
   class Keys1 : NativeWindow { public Action<int> Hit; public Keys1() { CreateHandle(new CreateParams()); } protected override void WndProc(ref Message m) { if (m.Msg == 0x312) Hit?.Invoke((int)m.WParam); base.WndProc(ref m); } }
   readonly string root, user; readonly Settings set; readonly WordThread th = new WordThread(); readonly WordLink word; readonly NotifyIcon tray; readonly System.Windows.Forms.Timer tick; readonly Keys1 keys = new Keys1(); readonly SynchronizationContext ui; readonly Linker linker; readonly bool first;
-  Assistant asst; ChipForm chip, voice, tourCard; readonly AppForm panel; Ear ear; Talker talk; Tour tour; JObject update; DateTime used = DateTime.UtcNow, seen = DateTime.UtcNow, asked = DateTime.MinValue, passed; bool warm, loading, broken, ready, hot, busy, holding, dying; Action pend;
+  Assistant asst; ChipForm chip, voice, tourCard; readonly AppForm panel; Ear ear; readonly EarModel model; Talker talk; Tour tour; JObject update; DateTime used = DateTime.UtcNow, seen = DateTime.UtcNow, asked = DateTime.MinValue, passed; bool warm, loading, broken, ready, hot, busy, holding, dying; Action pend;
   IntPtr wordWnd; string pulse = "", lastPara, k1 = "F9"; int lastBase = -1; IntPtr hook; Native.Seen onFront;
   public Main1(string root, string user, EventWaitHandle wake, bool quietStart) {
     this.root = root; this.user = user; var sf = Path.Combine(user, "settings.json"); first = !File.Exists(sf); set = Settings.Load(sf); if (first) set.Save(); word = new WordLink(th.Get, th.Run); linker = new Linker(Path.Combine(user, "claude")); new Control().CreateControl(); ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
@@ -44,7 +44,12 @@ class Main1 : ApplicationContext {
     var m = new ContextMenuStrip { RightToLeft = RightToLeft.Yes, Font = new Font("Segoe UI", 12) }; m.Items.Add("افتح مُعين", null, (o, e) => Open(null)); m.Items.Add("تكلّم", null, (o, e) => Talk()); m.Items.Add("جولة تعريفية", null, (o, e) => When(StartTour)); m.Items.Add("الإعدادات", null, (o, e) => Open(new JObject { ["tab"] = "set" })); m.Items.Add("إغلاق البرنامج", null, (o, e) => { tray.Visible = false; ExitThread(); });
     tray = new NotifyIcon { Icon = new Icon(Path.Combine(root, "app.ico")), Text = "مُعين جاهز. اضغط هنا لفتحه", Visible = true, ContextMenuStrip = m }; tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Open(null); }; keys.Hit = _ => Key(); Startup();
     panel = new AppForm(tray.Icon, Handle) { Ask = () => Open(null), Left1 = ClosePanel, Dead = Restart }; onFront = (a, b, h, c, d, e, f) => Fronted(h); hand.Tick += Hand; hook = Native.SetWinEventHook(3, 3, IntPtr.Zero, onFront, 0, 0, 0);
+    model = new EarModel(Path.Combine(user, "voice"), Native.Memory() < 7); var _ = Fetch();
     tick = new System.Windows.Forms.Timer { Interval = 1000 }; tick.Tick += Tick; tick.Start(); ThreadPool.RegisterWaitForSingleObject(wake, (o, t) => ui.Post(_ => Open(null), null), null, -1, false); if (quietStart) panel.Rest(); else Open(null);
+  }
+  /// بعد التثبيت: ينزّل ملف الكلام الصغير بهدوء، ويعيد المحاولة إن انقطع. سماعة الجهاز كاملة لمن اختارها وحده
+  async Task Fetch() {
+    try { await Task.Delay(30000); while (!dying) { bool all = set.Voice == "device"; if (all ? model.Ready : model.LiveReady) return; if (!Native.Metered()) await Task.Run(() => model.Get(CancellationToken.None, !all)); if (all ? model.Ready : model.LiveReady) return; await Task.Delay(TimeSpan.FromMinutes(30)); } } catch (Exception e) { Log.Write("voice", e); }
   }
   /// ينفذ الآن إن كان جاهزًا، وإلا حمّل ثم نفّذ آخر ما طُلب
   void When(Action f) { if (ready) { f(); return; } pend = f; if (moment == null) { moment = new Moment(); moment.Show(); moment.Refresh(); } Load(); }
@@ -58,7 +63,7 @@ class Main1 : ApplicationContext {
   async void Load() {
     if (loading || ready) return; loading = true; try {
       chip = new ChipForm("chip.html", Handle); voice = new ChipForm("voice.html", Handle); tourCard = new ChipForm("tour.html", Handle); chip.Dead = voice.Dead = tourCard.Dead = Restart;
-      var shown = panel.Start(root, user); asst = await Task.Run(() => new Assistant(Path.Combine(root, "data"), Path.Combine(root, "prompts"), Path.Combine(user, "claude"), set, word)); ear = new Ear(new EarModel(Path.Combine(user, "voice"), Native.Memory() < 7), Path.Combine(root, "data", "silero_vad.onnx")); talk = new Talker(ear, ear.Model, new Mic(), (op, a) => Task.Run(() => asst.Do(op, a))) { Send = Say, Open = d => ui.Post(_ => Open(d), null), Idle = () => used = DateTime.UtcNow };
+      var shown = panel.Start(root, user); asst = await Task.Run(() => new Assistant(Path.Combine(root, "data"), Path.Combine(root, "prompts"), Path.Combine(user, "claude"), set, word)); ear = new Ear(model, Path.Combine(root, "data", "silero_vad.onnx")); talk = new Talker(ear, ear.Model, new Mic(), (op, a) => Task.Run(() => asst.Do(op, a))) { Send = Say, Open = d => ui.Post(_ => Open(d), null), Idle = () => used = DateTime.UtcNow };
       tour = new Tour(asst, word, word, d => ui.Post(_ => TourSay(d), null), (d, s) => ui.Post(_ => Suggest(d, s), null), () => ui.Post(_ => chip.Hide(), null));
       await shown; await Task.WhenAll(chip.Start(root, user), voice.Start(root, user), tourCard.Start(root, user)); ready = true; moment?.Close(); moment = null; var p = pend; pend = null; p?.Invoke();
     } catch (Exception e) { Log.Write("boot", e); moment?.Close(); moment = null; loading = false; broken = true; if (pend == null) return; pend = null; MessageBox.Show("لم يبدأ مُعين. التفاصيل في الملف:\n" + Log.File, "مُعين"); }
@@ -82,9 +87,14 @@ class Main1 : ApplicationContext {
   void Talk() => Open(new JObject { ["tab"] = "ask", ["talk"] = true });
   JObject Armed() { if (!QuickWrite.Running) return new JObject { ["error"] = "app", ["message"] = "برنامج كلود غير مفتوح على هذا الجهاز." }; panel.Activate(); panel.Web.Focus(); return new JObject { ["ok"] = true }; }
   readonly System.Windows.Forms.Timer hand = new System.Windows.Forms.Timer { Interval = 60 }; bool holds;
+  /// فحص الصوت: هل المايك موصول ويرسل صوتًا؟ وهل برنامج كلود مفتوح؟ يسمع أقل من ثانيتين ولا يحفظ شيئًا
+  JObject SoundCheck() {
+    float top = 0; string mic = "ok"; var m = new Mic(); try { m.Start(x => { foreach (var v in x) top = Math.Max(top, Math.Abs(v)); }); Thread.Sleep(1500); if (top < .0005f) mic = "silent"; } catch (MicError e) { mic = e.Message; } finally { m.Stop(); }
+    return new JObject { ["mic"] = mic, ["claude"] = QuickWrite.Running, ["voice"] = set.Voice, ["live"] = model.LiveReady, ["ready"] = model.Ready };
+  }
   readonly Mic eye = new Mic();
   /// يظهر كلامه وهو يتكلم إن كانت سماعة الجهاز منزّلة. النص الذي يُعتمد هو ما يكتبه كلود
-  void Peek(bool on) { if (!ready || !ear.Model.Ready || talk.Active) return; used = DateTime.UtcNow; var _ = Task.Run(() => { try { if (on) { ear.Start(t => { if (holds) ui.Post(x => panel.Send("peek", t), null); }); eye.Start(ear.Feed); } else { eye.Stop(); ear.Cancel(); } } catch (MicError) { ear.Cancel(); } catch (Exception e) { Log.Write("peek", e); } }); }
+  void Peek(bool on) { if (!ready || !ear.Model.LiveReady || talk.Active) return; used = DateTime.UtcNow; var _ = Task.Run(() => { try { if (on) { ear.Start(t => { if (holds) ui.Post(x => panel.Send("peek", t), null); }); eye.Start(ear.Feed); } else { eye.Stop(); ear.Cancel(); } } catch (MicError) { ear.Cancel(); } catch (Exception e) { Log.Write("peek", e); } }); }
   /// صاحب الجهاز يضغط Ctrl الأيمن ليسمعه كلود: نريه أننا انتبهنا. نسأل عن الزر ونافذتنا أمامه فقط
   void Hand(object o, EventArgs e) { bool now = panel.Up && set.Voice == "claude" && Native.Down(0xA3) && (holds || Form.ActiveForm == panel); if (now != holds) { holds = now; panel.Send("hold", now); Peek(now); } if (!panel.Up) hand.Stop(); }
   /// ما يصل من الكلام: إلى بطاقته، أو إلى خانة السؤال
@@ -102,7 +112,7 @@ class Main1 : ApplicationContext {
   async void Tick(object o, EventArgs e) {
     var fg = Native.GetForegroundWindow(); bool w = Native.IsWord(fg), mine = Form.ActiveForm != null; if (w) wordWnd = Native.WordWnd = fg; bool talking = ready && talk.Active;
     Hot(w || mine); int pace = w || mine || talking ? 300 : 1000; if (tick.Interval != pace) tick.Interval = pace; var t0 = DateTime.UtcNow; if (w) seen = t0; if (!ready) { if (w && !broken) Load(); return; }
-    if (w && !warm && ear.Model.Ready && !ear.Model.Light) { warm = true; var _ = Task.Run(() => { try { ear.Warm(); } catch (Exception x) { Log.Write("warm", x); } }); } // نجهّز السماع السريع والوورد مفتوح
+    if (w && !warm && ear.Model.LiveReady && !ear.Model.Light) { warm = true; var _ = Task.Run(() => { try { ear.Warm(); } catch (Exception x) { Log.Write("warm", x); } }); } // نجهّز السماع السريع والوورد مفتوح
     if (!talking && t0 - used > TimeSpan.FromMinutes(5)) { used = DateTime.MaxValue; var _ = Task.Run(() => ear.Rest(false)); } if (!talking && warm && t0 - seen > TimeSpan.FromMinutes(5)) { warm = false; var _ = Task.Run(() => ear.Rest()); }
     if (!w && !mine && !talking && !panel.Up && !tour.On && t0 - seen > TimeSpan.FromMinutes(20)) { seen = t0; if (!WordOpen()) { Restart(); return; } }
     if (w && set.Updates && update == null && t0 - asked > TimeSpan.FromHours(24)) { asked = t0; var _ = Task.Run(async () => update = await Updater.Check(typeof(Main1).Assembly.GetName().Version)); }
@@ -137,7 +147,7 @@ class Main1 : ApplicationContext {
     var ok = new JObject { ["ok"] = true };
     switch (op) {
       case "close": ClosePanel(); return ok; case "quit": ClosePanel(); panel.Hide(); return ok;
-      case "hold": return Armed(); case "claudeapp": QuickWrite.Open(); return ok; case "talk": voice.Hide(); Talk(); return ok;
+      case "hold": return Armed(); case "soundcheck": return await Task.Run(() => SoundCheck()); case "micset": Process.Start(new ProcessStartInfo("ms-settings:sound") { UseShellExecute = true }); return ok; case "claudeapp": QuickWrite.Open(); return ok; case "talk": voice.Hide(); Talk(); return ok;
       case "more": Open(new JObject { ["tab"] = a["type"], ["q"] = a["q"] }); return ok;
       case "url": { var u = (string)a["url"]; if (Uri.TryCreate(u, UriKind.Absolute, out var x) && (x.Scheme == "https" || x.Scheme == "http")) { Process.Start(new ProcessStartInfo(x.AbsoluteUri) { UseShellExecute = true }); if ((bool?)a["stay"] != true) panel.Rest(); } return ok; }
       case "link": linker.Start(); return ok; case "linkstate": return linker.State; case "linkcode": linker.Code((string)a["code"]); return ok; case "linkstop": linker.Stop(); return ok;
@@ -147,7 +157,7 @@ class Main1 : ApplicationContext {
       case "talkhide": voice.Hide(); return ok;
       case "accept": case "dismiss": { holding = true; var r = await Task.Run(() => asst.Do(op, a)); HideSoon(); if (r["error"] != null && !tour.On) tray.ShowBalloonTip(4000, "مُعين", (string)r["message"], ToolTipIcon.Info); return r; }
       case "set": { var r = await Task.Run(() => asst.Do(op, a)); Startup(); if (a["Keys"] != null) { Hot(false); Hot(true); } return r; }
-      default: { if (op.StartsWith("talk") || op.StartsWith("mic") || op == "compose") { used = DateTime.UtcNow; var r = await talk.Do(op, a); if (r != null) return r; } return await Task.Run(() => asst.Do(op, a)); }
+      default: { if (op.StartsWith("talk") || op.StartsWith("mic") || op.StartsWith("voice") || op == "compose") { used = DateTime.UtcNow; var r = await talk.Do(op, a); if (r != null) return r; } return await Task.Run(() => asst.Do(op, a)); }
     }
   }
   protected override void ExitThreadCore() { tick.Stop(); hand.Stop(); eye.Stop(); Native.UnhookWinEvent(hook); Hot(false); linker.Stop(); if (tour != null && tour.On) tour.End(false); base.ExitThreadCore(); }

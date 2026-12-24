@@ -49,6 +49,10 @@ static class Native {
   }
   [StructLayout(LayoutKind.Sequential)] struct MEM { public uint size, load; public ulong total, a, b, c, d, e, f; }
   [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEM m);
+  [ComImport, Guid("DCB00008-570F-4A9B-8D69-199FDBA5723B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ICost { [PreserveSig] int GetCost(out uint cost, IntPtr dest); }
+  [ComImport, Guid("DCB00C01-570F-4A9B-8D69-199FDBA5723B")] class NetworkList { }
+  /// هل الإنترنت محدود أو مدفوع بالحجم، كنقطة اتصال الجوال؟ عندها لا ننزّل شيئًا من أنفسنا
+  public static bool Metered() { try { return ((ICost)new NetworkList()).GetCost(out uint c, IntPtr.Zero) == 0 && (c & 0xFFFF) > 1; } catch (COMException) { return false; } catch (InvalidCastException) { return false; } }
   /// ذاكرة الجهاز بالجيجابايت
   public static double Memory() { var m = new MEM { size = (uint)Marshal.SizeOf(typeof(MEM)) }; return GlobalMemoryStatusEx(ref m) ? m.total / 1073741824.0 : 8; }
   static IntPtr last; static bool lastWord;
