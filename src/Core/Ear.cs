@@ -19,10 +19,17 @@ public class Ear {
   public Ear(EarModel model, string vadFile) { this.model = model; this.vadFile = vadFile; }
   /// النص كله حتى الآن. يُستدعى من خيط آخر
   public Action<string> Heard; /** ما سمعه السريع في آخر مرة */ public string Second = ""; /** أقصى انتظار للسماع الأدق بعد التوقف */ public int Patience = 8000;
-  class Session { public readonly BlockingCollection<float[]> In = new BlockingCollection<float[]>(), Live = new BlockingCollection<float[]>(); public volatile bool Dead; public volatile string Text = ""; public Task<string> Work; public Task Show; public readonly ManualResetEventSlim Up = new ManualResetEventSlim(); public void End() { In.CompleteAdding(); Live.CompleteAdding(); } }
-  public void Start() { Cancel(); var s = new Session(); s.Show = Task.Factory.StartNew(() => Stream(s), TaskCreationOptions.LongRunning); s.Work = Task.Factory.StartNew(() => Listen(s), TaskCreationOptions.LongRunning); now = s; }
+  class Session { public Action<string> Peek; public readonly BlockingCollection<float[]> In = new BlockingCollection<float[]>(), Live = new BlockingCollection<float[]>(); public volatile bool Dead; public volatile string Text = ""; public Task<string> Work; public Task Show; public readonly ManualResetEventSlim Up = new ManualResetEventSlim(); public void End() { In.CompleteAdding(); Live.CompleteAdding(); } }
+  /// peek: معاينة فورية بالسريع وحده، وكلود هو الذي يسمع فعلًا
+  public void Start(Action<string> peek = null) { Cancel(); var s = new Session { Peek = peek }; s.Show = Task.Factory.StartNew(() => Stream(s), TaskCreationOptions.LongRunning); s.Work = Task.Factory.StartNew(() => Listen(s), TaskCreationOptions.LongRunning); now = s; }
   public void Feed(float[] x) { var s = now; if (s != null && !s.In.IsAddingCompleted) try { s.In.Add(x); s.Live.Add(x); } catch (InvalidOperationException) { } }
-  public async Task<string> Stop() { var s = now; now = null; if (s == null) return ""; s.End(); await s.Show; Second = s.Text; if (await Task.WhenAny(s.Work, Task.Delay(Patience)) != s.Work && s.Text != "") { s.Dead = true; return s.Text; } var t = await s.Work; return t == "" && (model.Light || Ar.Tokens(s.Text).Count > 2) ? s.Text : t; } // جهاز بطيء: نكتفي بالسماع السريع
+  public async Task<string> Stop() { var s = now; now = null; if (s == null) return ""; s.End(); await s.Show; Second = s.Text; if (await Task.WhenAny(s.Work, Task.Delay(Patience)) != s.Work && s.Text != "") { s.Dead = true; return s.Text; } var t = await s.Work; if (!model.Light && Made(t, s.Text)) return Ar.Tokens(s.Text).Count > 2 ? s.Text : ""; if (t == "" && (model.Light || Ar.Tokens(s.Text).Count > 2)) return s.Text; if (Short(t, s.Text)) { Second = t; return s.Text; } return t; } // جهاز بطيء: نكتفي بالسماع السريع
+  /// الأدق يسقط أحيانًا جملة كاملة. إن نقص كثيرًا عن السريع قُدّم السريع، ويبقى الآخر ليقارن كلود بينهما
+  public static bool Short(string exact, string quick) { int a = Ar.Tokens(exact).Count, b = Ar.Tokens(quick).Count; return b >= 8 && a < b * .8; }
+  /// الأدق يخترع كلامًا من ضجيج الغرفة. إن كتب كثيرًا والسريع لم يسمع شيئًا يُذكر فهو من عنده
+  public static bool Made(string exact, string quick) { int a = Ar.Tokens(exact).Count, b = Ar.Tokens(quick).Count; return a >= 5 && a > b * 4 + 3; }
+  /// يبقي العربية والأرقام والترقيم، ويحذف ما تسرب من لغات أخرى لا تُكتب بحروفنا ولا باللاتينية
+  static string Ours(string t) => System.Text.RegularExpressions.Regex.Replace(t, "[\u3000-\u9fff\uac00-\ud7af\u0400-\u04ff\u0e00-\u0e7f]+", " ").Trim();
   public void Cancel() { var s = now; now = null; if (s != null) { s.Dead = true; s.End(); } }
   /// يجهّز السماع السريع قبل أول ضغطة، فيظهر الكلام من أول كلمة
   public void Warm() { if (model.Ready) lock (gate2) Load2(); }
@@ -35,13 +42,13 @@ public class Ear {
   OnlineRecognizer Load2() { if (fast != null) return fast; var d = model.Dir(0); var c = new OnlineRecognizerConfig(); c.ModelConfig.Transducer.Encoder = F(d, "encoder*.onnx"); c.ModelConfig.Transducer.Decoder = F(d, "decoder*.onnx"); c.ModelConfig.Transducer.Joiner = F(d, "joiner*.onnx"); c.ModelConfig.Tokens = F(d, "tokens.txt"); c.ModelConfig.NumThreads = 1; c.EnableEndpoint = 1; c.Rule1MinTrailingSilence = 2.4f; c.Rule2MinTrailingSilence = 1.2f; c.Rule3MinUtteranceLength = 25; return fast = new OnlineRecognizer(c); }
   void Stream(Session s) {
     lock (gate2) { OnlineRecognizer r; try { r = Load2(); } finally { s.Up.Set(); } var done = ""; using (var st = r.CreateStream()) {
-      void Step() { while (r.IsReady(st)) r.Decode(st); var t = r.GetResult(st).Text.Trim(); if (Ar.Norm(t) == "") t = ""; var all = done == "" ? t : t == "" ? done : done + " " + t; if (all != s.Text && !s.Dead) { s.Text = all; Heard?.Invoke(all); } if (r.IsEndpoint(st)) { done = all; r.Reset(st); } }
+      void Step() { while (r.IsReady(st)) r.Decode(st); var t = Ours(r.GetResult(st).Text); if (Ar.Norm(t) == "") t = ""; var all = done == "" ? t : t == "" ? done : done + " " + t; if (all != s.Text && !s.Dead) { s.Text = all; (s.Peek ?? Heard)?.Invoke(all); } if (r.IsEndpoint(st)) { done = all; r.Reset(st); } }
       foreach (var x in s.Live.GetConsumingEnumerable()) { if (s.Dead) return; st.AcceptWaveform(Rate, x); Step(); } st.AcceptWaveform(Rate, new float[Rate * 3 / 4]); st.InputFinished(); if (!s.Dead) Step(); } }
   }
   string Listen(Session s) {
-    s.Up.Wait(); if (model.Light) { foreach (var x in s.In.GetConsumingEnumerable()) { } return ""; } // السريع أولًا ليظهر الكلام حالًا
+    s.Up.Wait(); if (model.Light || s.Peek != null) { foreach (var x in s.In.GetConsumingEnumerable()) { } return ""; } // السريع أولًا ليظهر الكلام حالًا
     lock (gate) {
-      var r = Load(); var vc = new VadModelConfig(); vc.SileroVad.Model = vadFile; vc.SileroVad.Threshold = .4f; vc.SileroVad.MinSilenceDuration = .5f; vc.SileroVad.MinSpeechDuration = .2f; vc.SileroVad.MaxSpeechDuration = 20; vc.SileroVad.WindowSize = Win; vc.SampleRate = Rate;
+      var r = Load(); var vc = new VadModelConfig(); vc.SileroVad.Model = vadFile; vc.SileroVad.Threshold = .4f; vc.SileroVad.MinSilenceDuration = .5f; vc.SileroVad.MinSpeechDuration = .2f; vc.SileroVad.MaxSpeechDuration = 11; vc.SileroVad.WindowSize = Win; vc.SampleRate = Rate;
       using (var vad = new VoiceActivityDetector(vc, 60)) {
         var text = new StringBuilder(); var buf = new List<float>();
         void Take() { while (!vad.IsEmpty()) { var g = vad.Front(); vad.Pop(); if (s.Dead) continue; var t = Decode(r, g.Samples); if (t == "") continue; if (text.Length > 0) text.Append(' '); text.Append(t); } }
@@ -53,7 +60,7 @@ public class Ear {
   // ما يتوهمه المحرك عند الضجيج، لأنه تعلّم من ترجمات الأفلام
   static readonly string[] Ghost = { "اشتركوا في القناه", "ترجمه نانسي قنقر", "شكرا للمشاهده", "شكرا على المشاهده", "الترجمه من قبل", "سبتايتل" };
   static string Decode(OfflineRecognizer r, float[] x) {
-    var y = new float[x.Length + 8000]; Array.Copy(x, 0, y, 3200, x.Length); using (var st = r.CreateStream()) { st.AcceptWaveform(Rate, y); r.Decode(st); var t = st.Result.Text.Trim(); var n = Ar.Norm(t); return n == "" || Ghost.Any(g => n == g || n.StartsWith(g) && n.Length < g.Length + 12) ? "" : t; }
+    var y = new float[x.Length + 8000]; Array.Copy(x, 0, y, 3200, x.Length); using (var st = r.CreateStream()) { st.SetOption("max_tokens_per_second", "30"); st.SetOption("max_context_tokens", "440"); st.AcceptWaveform(Rate, y); r.Decode(st); var t = Ours(st.Result.Text); var n = Ar.Norm(t); return n == "" || Ghost.Any(g => n == g || n.StartsWith(g) && n.Length < g.Length + 12) ? "" : t; }
   }
 }
 public class Pack { public string Name, Url, Sha; public long Size; }

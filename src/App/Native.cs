@@ -14,6 +14,21 @@ static class Native {
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   /// يعيد الزر إلى الوورد حين يكون له لا لنا
   public static void Tap(byte vk) { keybd_event(vk, 0, 0, UIntPtr.Zero); keybd_event(vk, 0, 2, UIntPtr.Zero); }
+  /// هل الزر مضغوط الآن؟ Ctrl الأيمن (0xA3) زر الكلام في برنامج كلود، ولا يقبله إلا من يد صاحبه
+  public static bool Down(int vk) => GetAsyncKeyState(vk) < 0;
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+  /// هل ضُغط الزر منذ آخر سؤال؟
+  public static bool Pressed(int vk) => (GetAsyncKeyState(vk) & 0x8001) != 0;
+  [StructLayout(LayoutKind.Sequential)] struct IDLE { public uint size, time; } [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref IDLE i);
+  /// كم مضى على آخر ضغطة أو حركة، بالمللي ثانية
+  public static uint Idle() { var i = new IDLE { size = 8 }; return GetLastInputInfo(ref i) ? unchecked((uint)Environment.TickCount - i.time) : 9999; }
+  public delegate void Seen(IntPtr hook, uint ev, IntPtr h, int obj, int child, uint thread, uint time);
+  [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint a, uint b, IntPtr mod, Seen f, uint pid, uint thread, uint flags); [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr h);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
+  /// فوق غيرها دون أن تأخذ التركيز. خاصية TopMost في النموذج تنشّط النافذة، فتتنازع نافذتان بلا نهاية
+  public static void Above(IntPtr h) => SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x13);
+  /// خلف نافذة أخرى، فلا نغطي برنامجًا انتقل إليه صاحبه
+  public static void Behind(IntPtr h, IntPtr other) => SetWindowPos(h, other, 0, 0, 0, 0, 0x13);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   /// يجعل نافذتنا في المقدمة حتى إن رفض ويندوز الطلب الأول

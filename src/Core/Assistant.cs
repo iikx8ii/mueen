@@ -19,6 +19,8 @@ public interface IWord {
   bool Undo(Snap after);
   void Focus();
 }
+/// ما قبل المؤشر من الكتاب، للسياق وحده: عنوان الباب، وآخر ما كُتب ولو في فقرات سابقة
+public interface IContext { string Before(Snap s, int max, out string title); }
 /// كل ما تطلبه الواجهة يمر من هنا
 public partial class Assistant {
   readonly Quran quran; volatile Hadith hadith; readonly Detector det; readonly Claude claude; readonly IWord word; public readonly Settings Set;
@@ -33,7 +35,7 @@ public partial class Assistant {
   /// يُستدعى عندما يتوقف الكاتب لحظة. يعيد بطاقة أو null
   public JObject Look(Snap s) {
     Now = null; if (!Set.Auto || !s.Exact || s.Sel != "") return null;
-    var g = det.Analyze(s.Para.Substring(0, Math.Min(s.Caret, s.Para.Length))); if (g == null || off.Contains(g.Key) || Marked(g.Typed)) return null;
+    var g = det.Analyze(s.Para.Substring(0, Math.Min(s.Caret, s.Para.Length))); if (g?.Typed == null || off.Contains(g.Key) || Marked(g.Typed)) return null;
     Now = g; nowSnap = s; var j = Card(g.Kind, g.Ws, g.We); j["typed"] = g.Typed; j["fix"] = g.Fix; j["others"] = g.Others; return j;
   }
   JObject Card(string kind, int ws, int we) => kind == "quran" ? quran.Json(ws, we, Set.Uthmani) : hadith.Json(ws, we);
@@ -67,15 +69,16 @@ public partial class Assistant {
       case "open": { openSnap = word.Read(false); return new JObject { ["sel"] = openSnap?.Sel ?? "", ["word"] = openSnap != null, ["set"] = JObject.FromObject(Set) }; }
       case "accept": { if (Now == null) return Moved; var g = Now; Now = null; var ok = Put(nowSnap, g.Start, g.End, g.Kind, g.Ws, g.We, (string)a["form"]); word.Focus(); return ok ? Ok : Moved; }
       case "dismiss": if (Now != null) off.Add(Now.Key); Now = null; word.Focus(); return Ok;
-      case "quran": return new JArray(quran.Find((string)a["q"]).Select(x => quran.Json(x[0], x[1], Set.Uthmani)));
-      case "hadith": await Loading; { var q = " " + Ar.Norm((string)a["q"]) + " "; return new JArray(hadith.Find((string)a["q"]).Select(x => { var j = hadith.Json(x[0], x[1]); j["all"] = (" " + Ar.Norm((string)j["full"]) + " ").Contains(q); return j; }).OrderByDescending(j => (bool)j["all"])); }
+      case "quran": return new JArray(quran.Find((string)a["q"] ?? "").Select(x => { var j = quran.Json(x[0], x[1], Set.Uthmani); j["near"] = x[2] == 1; return j; }));
+      case "hadith": await Loading; { var q = " " + Ar.Norm((string)a["q"]) + " "; return new JArray(hadith.Find((string)a["q"]).Select(x => { var j = hadith.Json(x[0], x[1]); j["near"] = x[2] == 1; j["all"] = (" " + Ar.Norm((string)j["full"]) + " ").Contains(q); return j; }).OrderByDescending(j => (bool)j["all"]).ThenBy(j => (bool)j["near"])); }
       case "insert": return Insert(a);
       case "ask": return await Ask(((string)a["q"]).Trim());
       case "cancel": cts?.Cancel(); return Ok;
       case "proof": return await Proof();
       case "fix": return Fix((string)a["id"]);
-      case "set": { foreach (var p in a) { var f = typeof(Settings).GetField(p.Key); if (f != null && p.Key != "ShamelaUrl" && !(p.Key == "Style" && !Refs.Styles.Contains((string)p.Value))) f.SetValue(Set, p.Value.ToObject(f.FieldType)); } Set.Save(); return JObject.FromObject(Set); }
+      case "set": { foreach (var p in a) { var f = typeof(Settings).GetField(p.Key); if (f != null && p.Key != "ShamelaUrl" && !(p.Key == "Style" && !Refs.Styles.Contains((string)p.Value)) && !(p.Key == "Act" && (string)p.Value != "write" && (string)p.Value != "ask") && !(p.Key == "Voice" && (string)p.Value != "claude" && (string)p.Value != "device")) f.SetValue(Set, p.Value.ToObject(f.FieldType)); } Set.Save(); return JObject.FromObject(Set); }
       case "say": return await Say(((string)a["q"] ?? "").Trim(), (string)a["q2"] ?? "");
+      case "compose": return await Say(((string)a["q"] ?? "").Trim(), (string)a["q2"] ?? "", true);
       case "sayagain": return Write();
       case "sayraw": pieces = new List<Piece> { new Piece { T = said } }; report = new JArray(); return Write();
       case "sayundo": return Undo();
@@ -84,16 +87,20 @@ public partial class Assistant {
     }
   }
   Ref Cited(JObject v) { Source s; lock (lib) if (!lib.TryGetValue((string)v["sid"] ?? "", out s)) s = null; return new Ref { S = s ?? Known((string)v["src"], "", ""), Loc = s == null ? "" : (string)v["loc"] ?? "" }; }
+  /// آخر الكلمة التي فيها الموضع، حتى لا ندخل في وسطها. من وضع المؤشر بنفسه بلا تحديد فموضعه كما هو
+  static int After(string t, int at) { bool L(int i) => i >= 0 && i < t.Length && (char.IsLetterOrDigit(t[i]) || char.GetUnicodeCategory(t[i]) == System.Globalization.UnicodeCategory.NonSpacingMark || t[i] == 'ـ'); while (L(at - 1) && L(at)) at++; return at; }
+  /// مسافة قبل ما أدخلناه وبعده إن لزم
+  static List<Piece> Spaced(string t, int at, IEnumerable<Piece> raw) { var p = raw.ToList(); if (at > 0 && " \v\t\u00a0([{«﴿".IndexOf(t[at - 1]) < 0) p.Insert(0, new Piece { T = " " }); if (at < t.Length && t[at] > ' ' && Array.IndexOf(Tail, t[at]) < 0) p.Add(new Piece { T = " " }); return p; }
   JToken Insert(JObject a) {
     if ((string)a["type"] == "mine") return InsertMine((int)a["k"]);
     var s = word.Read(false); if (s == null) return Err("word", "افتح مستندًا في الوورد أولًا."); if (!s.Exact) return Err("field", "هذه الفقرة فيها حقول تمنع الإدراج الآمن. ضع المؤشر في فقرة أخرى.");
     string kind = (string)a["type"]; bool ok; int from = s.Caret, to = s.Caret;
     if (s.Sel != "" && s.Sel.IndexOf('\r') < 0) { // حدّد نصًا: نستبدل منه ما يطابق اختياره وحده، وإن لم يطابقه شيء أدخلنا بعده
-      from = to = s.SelStart + s.Sel.TrimEnd().Length;
+      from = to = After(s.Para, s.SelStart + s.Sel.TrimEnd().Length);
       if (kind != "quote" && openSnap != null && s.Sel == openSnap.Sel && s.SelStart == openSnap.SelStart) { var k = Ar.Tokens(s.Sel); int w0 = (int)a["ws"], w1 = (int)a["we"]; var h = (kind == "quran" ? quran.M : hadith.M).Search(k.Select(z => z.N).ToList(), 40).FirstOrDefault(z => z.Ds <= w1 && z.De >= w0 && z.M >= 2 && z.Errs <= z.M / 3); if (h != null) { from = s.SelStart + k[h.Qs].S; to = s.SelStart + k[h.Qe].E; if (Marked(s.Para.Substring(from, to - from))) return Mark; } }
     }
-    if (kind == "quote") { int i = (int)a["i"]; if (i < 0 || i >= verified.Count) return Moved; var v = verified[i]; ok = Place(s, s.Base + from, s.Base + from, "", new[] { new Piece { T = "«" + v["text"] + "»", Ref = Cited(v) } }, "إدراج مقولة"); }
-    else { int ws = (int)a["ws"], we = (int)a["we"]; if (from == to) ok = Place(s, s.Base + from, s.Base + to, "", Build(kind, ws, we, (string)a["form"]), kind == "quran" ? "إدراج آية" : "إدراج حديث"); else ok = Put(s, from, to, kind, ws, we, (string)a["form"]); }
+    if (kind == "quote") { int i = (int)a["i"]; if (i < 0 || i >= verified.Count) return Moved; var v = verified[i]; ok = Place(s, s.Base + from, s.Base + from, "", Spaced(s.Para, from, new[] { new Piece { T = "«" + v["text"] + "»", Ref = Cited(v) } }), "إدراج مقولة"); }
+    else { int ws = (int)a["ws"], we = (int)a["we"]; if (from == to) ok = Place(s, s.Base + from, s.Base + to, "", Spaced(s.Para, from, Build(kind, ws, we, (string)a["form"])), kind == "quran" ? "إدراج آية" : "إدراج حديث"); else ok = Put(s, from, to, kind, ws, we, (string)a["form"]); }
     word.Focus(); return ok ? Ok : Moved;
   }
   // ---------- السؤال: كلود يبحث، والبرنامج يتحقق

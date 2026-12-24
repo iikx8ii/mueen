@@ -30,7 +30,7 @@ class Mock : DispatchProxy {
       case "range.get_Tables": return Of<Word.Tables>("tbs", D, S, E); case "tbs.get_Count": return D.Tables.Count(t => t.Key >= S && t.Key < E); case "tbs.get_Item": return Of<Word.Table>("tb", D, D.Tables.Keys.First(k => k >= S && k < E)); case "tb.Delete": { int e = D.T.ToString().IndexOf('\u0007', S) + 1; D.Tables.Remove(S); D.Del(S, e); return null; } case "range.ConvertToTable": { D.Tables[S] = D.T.ToString(S, E - S).Split('\r').Select(l => l.Split('\t')).ToArray(); D.Ins(E, "\u0007"); return Of<Word.Table>("tb", D, S); }
       case "tb.get_Range": return R(S, D.T.ToString().IndexOf('\u0007', S) + 1); case "tb.get_Borders": return Of<Word.Borders>("nul", D); case "tb.get_Rows": return Of<Word.Rows>("rows", D, S); case "rows.get_Item": return Of<Word.Row>("row", D, S); case "row.get_Range": return R(S, S + 1); case "tb.set_TableDirection": case "nul.set_Enable": case "rows.set_AllowBreakAcrossPages": case "row.set_HeadingFormat": case "font.set_BoldBi": case "range.set_Style": case "pf.set_Alignment": case "app.set_ScreenUpdating": return null; case "range.get_Information": return 1 + S / 300; case "win.ScrollIntoView": return null; case "range.get_ParagraphFormat": return Of<Word.ParagraphFormat>("pf", D); case "pf.set_ReadingOrder": return null;
     }
-    throw new NotImplementedException(Kind + "." + n);
+    if (Kind + "." + n == "range.GoTo") throw new COMException("لا عنوان قبله"); throw new NotImplementedException(Kind + "." + n);
   }
 }
 static class WordTest {
@@ -53,7 +53,7 @@ static class WordTest {
     Set("قال تعالى: ان مع العسر يسرا|\r"); d.Track = true; d.TrackAtWrite = false; s2.Look(w.Read(false)); s2.Do("accept", new() { ["form"] = "full" }).Wait(); T("تعقب التغييرات يُوقف لحظة ثم يعود", d.Track && !d.TrackAtWrite); d.Track = false;
     void Sel(string t, string pick) { Set(t + "|"); d.S = t.IndexOf(pick, StringComparison.Ordinal); d.E = d.S + pick.Length; s2.Do("open", new()).Wait(); }
     JObject V(string q) { var v = (JObject)((JArray)s2.Do("quran", new() { ["q"] = q }).Result)[0]; v["form"] = "full"; return v; }
-    Sel("هذه جملة مهمة كتبتها بنفسي.\r", "جملة مهمة كتبتها"); s2.Do("insert", V("ان مع العسر يسرا")).Wait(); t = d.T.ToString(); T("بحث عن غير المحدد: لا يُمسح ما حدده", t.StartsWith("هذه جملة مهمة كتبتها﴿", StringComparison.Ordinal) && t.EndsWith(" بنفسي.\r", StringComparison.Ordinal), t);
+    Sel("هذه جملة مهمة كتبتها بنفسي.\r", "جملة مهمة كتبتها"); s2.Do("insert", V("ان مع العسر يسرا")).Wait(); t = d.T.ToString(); T("بحث عن غير المحدد: لا يُمسح ما حدده", t.StartsWith("هذه جملة مهمة كتبتها ﴿", StringComparison.Ordinal) && t.EndsWith(" بنفسي.\r", StringComparison.Ordinal), t);
     Sel("ثم قال تعالى ان مع العسر يسرا وبعد.\r", "قال تعالى ان مع العسر يسرا"); s2.Do("insert", V("ان مع العسر يسرا")).Wait(); t = d.T.ToString(); T("حدد التمهيد مع الآية: يبقى التمهيد", t.StartsWith("ثم قال تعالى ﴿", StringComparison.Ordinal) && !t.Contains("ان مع") && t.EndsWith(" وبعد.\r", StringComparison.Ordinal), t);
     Set("قال النبي ﷺ \"الدين النصيحة\" وقال ﷺ: \"لا يؤمن احدكم حتى يحب لاخيه|\r"); if (s2.Look(w.Read(false)) != null) { s2.Do("accept", new() { ["form"] = "full" }).Wait(); t = d.T.ToString(); T("علامة تنصيص سابقة تبقى", t.Contains("\"الدين النصيحة\"") && t.Count(c => c == '"') == 2, t); } else T("علامة تنصيص سابقة تبقى", false, "لا اقتراح");
     T("الحكم المختصر لا يُكتب في الكتاب", !d.Notes.Any(n => n.Contains("حكم") || n.Contains("ضعيف")) );

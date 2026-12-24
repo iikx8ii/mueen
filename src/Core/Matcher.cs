@@ -73,5 +73,23 @@ public class Matcher {
     int need = nq <= 2 ? nq : (int)Math.Ceiling(nq * .7);
     return sc.Where(k => cnt[k.Key] >= need).OrderByDescending(k => k.Value).ThenBy(k => k.Key).Take(max).ToList();
   }
+  /// كلمات المصدر التي تبدأ بما كُتب، لأن الكاتب قد لا يكون أكمل الكلمة الأخيرة. إن عُرفت الكلمة التي قبلها قُدّم ما جاء بعدها
+  public List<string> Complete(string prev, string part, int max = 6, bool next = false) {
+    var n = new Dictionary<int, int>(); if (prev != null && vocab.TryGetValue(prev, out var pv)) for (int p = off[pv]; p < off[pv + 1]; p++) { int i = post[p] + 1; if (i < words.Count && names[words[i]].Length > part.Length && names[words[i]].StartsWith(part, StringComparison.Ordinal)) { n.TryGetValue(words[i], out var c); n[words[i]] = c + 1; } }
+    if (n.Count == 0 && !next) for (int i = 0; i < names.Count; i++) if (names[i].Length > part.Length && names[i].StartsWith(part, StringComparison.Ordinal)) n[i] = Freq(i);
+    return n.OrderByDescending(x => x.Value).Take(max).Select(x => names[x.Key]).ToList();
+  }
+  public bool Has(string t) => vocab.ContainsKey(t);
+  static readonly HashSet<string> Common = new HashSet<string>("من في علي الي عن ان انه انها ما لا لم لن هو هي هم ثم او اذا اذ قد كان كانت الذي التي الذين هذا هذه ذلك تلك كل بين مع حتي قال قالت يا فيه فيها به بها له لها عنه عند بعد قبل".Split(' '));
+  Dictionary<string, List<int>> stems; readonly object gate = new object();
+  /// مواضع فيها أصول كلمات البحث ولو اختلف تصريفها: الصابرين والصبر، وبالوالدين والوالدان
+  public List<KeyValuePair<int, double>> Loose(IList<string> q, Func<int, int> seg, int max) {
+    lock (gate) if (stems == null) { var d = new Dictionary<string, List<int>>(); for (int i = 0; i < names.Count; i++) { var k = Ar.Stem(names[i]); if (!d.TryGetValue(k, out var l)) d[k] = l = new List<int>(); l.Add(i); } stems = d; }
+    var key = q.Where(t => !Common.Contains(t)).Select(Ar.Stem).Where(t => t.Length > 1).Distinct().ToList(); if (key.Count == 0) return new List<KeyValuePair<int, double>>();
+    var sc = new Dictionary<int, double>(); var cnt = new Dictionary<int, int>(); foreach (var k in key) { if (!stems.TryGetValue(k, out var ids)) continue; var at = new HashSet<int>(); foreach (var id in ids) for (int p = off[id]; p < off[id + 1]; p++) at.Add(seg(post[p])); double w = Math.Log((words.Count + 1.0) / (ids.Sum(Freq) + 1)); foreach (var x in at) { sc.TryGetValue(x, out var o); sc[x] = o + w; cnt.TryGetValue(x, out var c); cnt[x] = c + 1; } }
+    int need = key.Count <= 2 ? key.Count : Math.Max(2, (int)Math.Ceiling(key.Count * .5)); if (!cnt.Values.Any(c => c >= need)) need = 1; return sc.Where(k => cnt[k.Key] >= need).OrderByDescending(k => cnt[k.Key]).ThenByDescending(k => k.Value).ThenBy(k => k.Key).Take(max).ToList();
+  }
+  /// هل الموضع فيه أصل من أصول كلمات البحث؟
+  public static bool Akin(string w, HashSet<string> stems) => !Common.Contains(w) && stems.Contains(Ar.Stem(w));
 }
 }

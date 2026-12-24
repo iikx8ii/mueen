@@ -17,7 +17,9 @@ jobs:
           dotnet-version: 8.0.x
       - run: dotnet build test/Dev -c Release
       - run: dotnet run --no-build --project test/Dev -c Release -- auto .
+      - run: dotnet run --no-build --project test/Dev -c Release -- find .
       - run: dotnet run --no-build --project test/Dev -c Release -- word .
+      - run: dotnet run --no-build --project test/Dev -c Release -- link .
       - run: dotnet run --no-build --project test/Dev -c Release -- talk .
       - run: dotnet run --no-build --project test/Dev -c Release -- book .
       - run: dotnet run --no-build --project test/Dev -c Release -- tour .

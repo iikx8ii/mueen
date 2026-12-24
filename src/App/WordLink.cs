@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using Word = Microsoft.Office.Interop.Word;
 namespace Mueen {
 /// القراءة من الوورد والكتابة فيه. تعمل كلها على خيط واحد عبر run
-public class WordLink : IWord, IBook, ISheet {
+public class WordLink : IWord, IBook, ISheet, IContext {
   readonly Func<Word.Application> get; readonly Func<Func<object>, object> run; public Action OnFocus;
   public WordLink(Func<Word.Application> get, Func<Func<object>, object> run) { this.get = get; this.run = run; }
   T On<T>(Func<Word.Application, T> f, T none) => (T)run(() => {
@@ -13,6 +13,8 @@ public class WordLink : IWord, IBook, ISheet {
     catch (COMException) { return none; } catch (InvalidComObjectException) { return none; } catch (InvalidCastException) { return none; } });
   /// بصمة سريعة للمؤشر، لنعرف إن تغيّر شيء دون قراءة النص
   public string Pulse() => On(a => { var s = a.Selection; return s.Start + ":" + s.End + ":" + (int)s.StoryType; }, null);
+  /// موضع سطر المؤشر على الشاشة الآن، أو null إن خرج منها بالتمرير
+  public int[] Spot() => On(a => { try { a.ActiveWindow.GetPoint(out int x, out int y, out int w, out int h, a.Selection.Range); return new[] { x, y, h }; } catch (COMException) { return null; } }, null);
   public Snap Read(bool wide) => On(a => Read(a, wide), null);
   static Snap Read(Word.Application a, bool wide) {
     var sel = a.Selection; int ss = sel.Start, se = sel.End; var r = sel.Range;
@@ -22,6 +24,11 @@ public class WordLink : IWord, IBook, ISheet {
     if (se > ss) s.Sel = sel.Text ?? "";
     try { a.ActiveWindow.GetPoint(out int x, out int y, out int w, out int h, sel.Range); s.X = x; s.Y = y; s.H = h; } catch (COMException) { }
     return s;
+  }
+  public string Before(Snap s, int max, out string title) {
+    string head = ""; var text = On(a => { var d = Open(a, s.Doc); if (d == null) return null; int at = s.Base + s.Caret; var r = d.Range(Math.Max(0, at - max), at); var t = r.Text ?? ""; if (r.Start > 0) { int cut = t.IndexOfAny(new[] { ' ', '\r' }); if (cut >= 0) t = t.Substring(cut + 1); }
+      try { object what = Word.WdGoToItem.wdGoToHeading, which = Word.WdGoToDirection.wdGoToPrevious, one = 1, no = Type.Missing; var h = d.Range(at, at).GoTo(ref what, ref which, ref one, ref no); var p = h.Paragraphs[1]; if (h.Start < at && (int)p.OutlineLevel != 10) head = p.Range.Text ?? ""; } catch (COMException) { }
+      return new string(t.Where(c => c >= ' ' || c == '\r').ToArray()).Replace('\r', '\n'); }, null); title = head.Trim(); return text;
   }
   static bool Same(ref string t, int len) { if (t.EndsWith("\r\a", StringComparison.Ordinal)) t = t.Substring(0, t.Length - 1); return t.Length == len; }
   public bool Replace(Snap seen, int start, int end, string expect, IList<Piece> pieces, string footnote, string label) => On(a => {

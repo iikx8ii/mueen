@@ -73,7 +73,7 @@ public class Claude {
     if (Find() == null) return "missing"; try { var s = await Run("auth status", "", 20, CancellationToken.None, null); return (bool?)(Json(s, '{', '}')["loggedIn"]) == true ? "ok" : "login"; } catch (ClaudeError) { return "login"; } }
 }
 public class Settings {
-  public bool Auto = true, Uthmani = true, Footnote = true, Startup = true, Updates = true; public int Size = 1, Opens, Keys; public bool Toured; public string Model = "opus", Style = "short", ShamelaUrl = "https://qurangallery.com/mcp/shamela"; string file;
+  public bool Auto = true, Uthmani = true, Footnote = true, Startup = true, Updates = true; public int Size = 1, Opens, Keys; public bool Toured, Simple = true; public string Model = "opus", Style = "short", Voice = "claude", /** ما يُفعل بالكلام بعد انتهائه: write أو ask */ Act = "write", ShamelaUrl = "https://qurangallery.com/mcp/shamela"; string file;
   public static Settings Load(string f) { Settings s = null; try { if (File.Exists(f)) s = Newtonsoft.Json.JsonConvert.DeserializeObject<Settings>(File.ReadAllText(f)); } catch (Newtonsoft.Json.JsonException) { } s = s ?? new Settings(); s.file = f; return s; }
   public void Save() { if (file == null) return; Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllText(file, Newtonsoft.Json.JsonConvert.SerializeObject(this)); }
 }

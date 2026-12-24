@@ -1,17 +1,18 @@
 <!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>مُعين</title><link rel="stylesheet" href="app.css">
-<body><div class="panel"><header><div class="bar"><h1>مُعين</h1><button class="x" id="gear"></button><button class="x" id="close" aria-label="إغلاق" title="إغلاق"></button></div>
+<body><div class="panel"><header><div class="bar"><h1>مُعين</h1><button class="more" id="more" aria-expanded="false">المزيد</button><button class="x" id="gear" aria-label="الإعدادات" title="الإعدادات"></button><button class="x" id="min" aria-label="تصغير" title="تصغير إلى الشريط"></button><button class="x" id="close" aria-label="إغلاق" title="إغلاق النافذة. يبقى مُعين جاهزًا مع زره"></button></div>
 <nav role="tablist"><button role="tab" data-t="ask">اسأل</button><button role="tab" data-t="quran">آية</button><button role="tab" data-t="hadith">حديث</button><button role="tab" data-t="proof">تصحيح</button><button role="tab" data-t="book">كتابي</button></nav></header><main id="m"></main></div>
 <script type="module">
 import{call,el,icon,rose,num,zoom}from'./lib.js';
-const m=document.getElementById('m'),tabs=[...document.querySelectorAll('nav button')];let set={Uthmani:true,Size:1},run=0,tab='',mic=false,timer,keys=['F9','F8'],fresh=null;
-const $=id=>document.getElementById(id);$('gear').append(icon.gear(),'الإعدادات');$('close').append(icon.x());tabs.forEach(b=>b.prepend(icon[b.dataset.t]()));
+const m=document.getElementById('m'),tabs=[...document.querySelectorAll('nav button')];let set={Uthmani:true,Size:1},run=0,tab='',mic=false,timer,keys=['F9'],fresh=null,stopMic=()=>{};
+const $=id=>document.getElementById(id);$('more').onclick=async()=>{set=await call('set',{Simple:!set.Simple});plain();if(set.Simple&&tab!=='ask')show('ask');fit()};const plain=()=>{document.body.classList.toggle('simple',!!set.Simple);$('more').textContent=set.Simple?'المزيد':'أقل';$('more').setAttribute('aria-expanded',String(!set.Simple))};
+$('gear').append(icon.gear());$('min').append(icon.min());$('close').append(icon.x());
 // ننتظر لحظة قبل الإغلاق حتى لا تقع النقرة الثانية في الوورد
 const pause=n=>new Promise(r=>setTimeout(r,n)),bye=async n=>{document.body.inert=true;await pause(n);await call('close');document.body.inert=false};
-$('close').onclick=()=>{if(mic){mic=false;call('micstop',{quiet:true})}call('cancel');bye(300)};$('gear').onclick=()=>show('set');addEventListener('keydown',e=>{if(e.key==='Escape')$('close').click()});
+const leave=op=>{stopMic(true);call('cancel');call(op)};$('close').onclick=()=>leave('quit');$('min').onclick=()=>leave('close');$('gear').onclick=()=>show('set');addEventListener('keydown',e=>{if(e.key==='Escape')leave('close')});
 const fit=async()=>{await document.fonts.ready;setTimeout(()=>{const h=[...m.children].reduce((a,c)=>Math.max(a,c.offsetTop+c.offsetHeight),0)-m.offsetTop+0;call('resize',{h:Math.ceil(document.querySelector('header').offsetHeight+h+24)})},0)};
 const out=el('div',{'aria-live':'polite'}),put=(...k)=>{out.replaceChildren(...k.filter(Boolean));fit()};
 const msg=(t,...k)=>el('div',{class:'msg'},el('strong',{},t),...k);
-const err=r=>r.error==='cancel'?'':msg(r.message,(r.error==='login'||r.error==='missing')&&el('div',{class:'acts'},el('button',{class:'go',onclick:()=>show('set')},'افتح الإعدادات')));
+const err=r=>r.error==='cancel'?'':msg(r.message,(r.error==='login'||r.error==='missing')&&linkRow(true));
 const wait=t=>{const s=el('span',{},t),id=run,w=el('div',{class:'wait'},el('i'),s,el('button',{class:'alt',onclick:()=>{call('cancel')}},'إيقاف'));const k=setInterval(async()=>{if(id!==run||!w.isConnected)return clearInterval(k);const r=await call('status');if(r.text)s.textContent=r.text+'…'},800);return w};
 const ins=a=>async e=>{const b=e.currentTarget;b.disabled=true;const r=await call('insert',a);b.disabled=false;if(r.error){b.closest('.t').querySelector('.bad')?.remove();b.closest('.acts').after(el('div',{class:'weak bad'},r.message));fit()}else{b.textContent='تم';b.disabled=true;bye(500)}};
 const link=(url,t)=>url&&el('button',{class:'alt',onclick:()=>call('url',{url})},t);
@@ -29,29 +30,63 @@ function item(d,i=0){
   if(d.type==='quote')return el('div',{class:'item'},el('div',{class:'t'},el('div',{class:'plain'},'«'+d.text+'»'),d.who&&el('div',{},d.who),el('div',{class:'ref'},d.src),d.rule&&el('div',{class:'rule'},el('b',{},'قال المحقق: '),d.rule),el('div',{class:'acts'},el('button',{class:main,onclick:ins(d)},d.rule?'أدخل الحديث':'أدخله'),link(d.url,'افتح الصفحة'),K)));
   return el('div',{class:'item'},el('div',{class:'t'},el('div',{},d.text),el('div',{class:'acts'},link(d.url,d.src?'المصدر: '+d.src:'افتح المصدر'))));
 }
-function askView(q,auto){
-  const t=el('textarea',{placeholder:'اسأل عن آية أو حديث أو مقولة سمعتها','aria-label':'سؤالك'}),b=el('button',{class:'mic'},icon.mic(),el('span',{},'تكلّم'));t.value=q||'';
-  const go=async()=>{stop();if(!t.value.trim())return t.focus();b.classList.add('calm');const id=++run;put(wait('أفهم السؤال…'));const r=await call('ask',{q:t.value});if(id!==run)return;if(r.error)return put(err(r)||'');
-    if(!r.items.length)return put(msg('لم أجد',el('div',{},r.dropped?'وُجد كلام قريب، لكنه لم يطابق نص الكتاب حرفًا فلم أعرضه.':'بحثت في المكتبة الشاملة ولم أجد ما يطابق سؤالك. جرّب كلمات أخرى مما تذكره.')));
-    put(...r.items.map(item),r.note&&el('div',{class:'note'},r.note))};
-    const face=()=>{b.classList.toggle('on',mic);b.lastChild.textContent=mic?'انتهيت':'تكلّم'},stop=()=>{if(mic)call('micstop',{quiet:true});mic=false;face()};
-  // ضغطة تبدأ، والكلام يظهر في الخانة، وضغطة تنهي وترسل السؤال
-  const done=async()=>{if(!mic)return;mic=false;face();b.disabled=true;const r=await call('micstop');b.disabled=false;if(!t.isConnected)return;if(r.error)return put(msg(r.message));t.value=r.text;go()};
-  b.onclick=async()=>{if(mic)return done();run++;call('cancel');const r=await call('mic');b.classList.remove('calm');if(r.error)return r.message&&put(msg(r.message));t.value='';mic=true;face();send.hidden=true;put('')};
-  window.onheard=x=>{if(mic){t.value=x;t.scrollTop=1e5}};window.onmicend=done;
-  t.oninput=()=>{send.hidden=!t.value.trim()||mic;b.classList.toggle('calm',!!t.value.trim());fit()};t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();go()}};
-  const offer=set.Opens<=5&&!set.Toured&&!q&&el('div',{class:'offer'},el('span',{},'مُعين يريك ما يفعله في ورقة تجربة'),el('button',{class:'go',onclick:()=>call('tour')},'ابدأ الجولة'),el('button',{class:'x','aria-label':'لا أريد الجولة',title:'لا أريد الجولة',onclick:async e=>{e.currentTarget.parentNode.remove();set=await call('set',{Toured:true});fit()}},icon.x()));
-  m.append(...[offer,el('div',{class:'ask'},t,b),out].filter(Boolean));const send=el('button',{class:'go send',onclick:go},'اسأل'),tip=x=>el('button',{onclick:()=>{t.value=x;go()}},x);
-  send.hidden=!q;b.classList.toggle('calm',!!q);put(send,!q&&el('div',{class:'tips'},'مثلًا:',tip('سمعت مقولة: العلم يؤتى ولا يأتي، من قالها؟'),tip('الآية التي فيها الصبر عند المصيبة'),tip('حديث عن الرفق وأنه ما كان في شيء إلا زانه')));t.focus();if(auto)go();
+// ---------- خانة واحدة يُكتب فيها ويُتكلم. الكلام يكتبه برنامج كلود في الخانة، أو سماعة الجهاز لمن اختارها
+const steps=()=>el('ol',{class:'how'},el('li',{},'افتح برنامج كلود على هذا الجهاز.'),el('li',{},'ادخل ',el('bdi',{},'Settings'),' ثم ',el('bdi',{},'Desktop app'),'.'),el('li',{},'شغّل ',el('bdi',{},'Dictate anywhere'),' ووافق على الرسالة.'));
+const help=(t,again)=>el('div',{class:'msg'},el('strong',{},t),el('div',{},'الكلام يعمل بميزة الكتابة بالصوت في برنامج كلود، وتُشغَّل مرة واحدة:'),steps(),el('div',{class:'acts'},el('button',{class:'go',onclick:()=>call('claudeapp')},'افتح برنامج كلود'),el('button',{class:'alt',onclick:again},'جرّب الآن'),el('button',{class:'alt',onclick:async()=>{set=await call('set',{Voice:'device'});again()}},'استعمل سماعة الجهاز')));
+const ctrl=()=>el('kbd',{},'Ctrl');
+function speak(t,{began=()=>{},done=()=>{},fail=()=>{}}){
+  const b=el('button',{class:'mic','aria-label':'تكلّم',title:'تكلّم'},icon.mic(),el('span',{},'تكلّم'));let quiet,late,got=0,since=0,claude=false;const live=el('div',{class:'live','aria-hidden':'true'});window.onpeek=x=>{if(mic&&claude){live.textContent=x;live.scrollTop=1e5;fit()}};b.live=live;
+  const face=w=>{b.classList.toggle('on',mic);b.lastChild.textContent=w||(mic?'انتهيت':'تكلّم');b.setAttribute('aria-label',b.lastChild.textContent);b.title=b.lastChild.textContent};
+  const end=()=>{clearTimeout(quiet);clearTimeout(late);b.disabled=false;b.classList.remove('busy');claude=false;face()};
+  // كلود يكتب في الخانة بعد لحظة من رفع اليد: ننتظر حتى يكتمل
+  const settle=()=>{clearTimeout(late);clearTimeout(quiet);quiet=setTimeout(()=>{end();done()},700)};
+  t.addEventListener('input',()=>{if(claude){got++;if(!mic)settle()}});
+  // ضغط Ctrl الأيمن بيده، ورفعها
+  window.onhold=on=>{if(!t.isConnected||set.Voice==='device')return;if(on){live.textContent='';run++;call('cancel');clearTimeout(quiet);clearTimeout(late);got=0;since=Date.now();claude=mic=true;face('أسمعك');began(true);return}
+    if(!mic)return;mic=false;if(Date.now()-since<700){end();done();return}b.classList.add('busy');face('أكتب…');if(got)return settle();late=setTimeout(()=>{end();if(t.isConnected)fail(help('لم يصل كلام من كلود',start))},12000)};
+  const stop=async drop=>{if(claude){mic=false;return end()}if(!mic)return;mic=false;face();if(drop){call('micstop',{quiet:true});return end()}b.disabled=true;const r=await call('micstop');end();if(!t.isConnected)return;if(r.error)return fail(msg(r.message));t.value=r.text;done()};
+  const start=async()=>{if(mic)return stop();run++;call('cancel');t.focus();t.setSelectionRange(t.value.length,t.value.length);
+    if(set.Voice!=='device'){const r=await call('hold');if(r.error)return fail(help(r.message,start));return fail(el('div',{class:'press'},ctrl(),el('div',{},el('strong',{},'اضغط Ctrl الأيمن ولا ترفع يدك، وتكلّم'),'ثم ارفع يدك، فيُكتب كلامك في الخانة.')))}
+    const r=await call('mic');if(r.error)return r.message&&fail(msg(r.message));t.value='';mic=true;face();began()};
+  b.onmousedown=e=>e.preventDefault();b.onclick=start; // يبقى المؤشر في الخانة، ففيها يكتب كلود
+  window.onheard=x=>{if(mic&&!claude){t.value=x;t.scrollTop=1e5}};window.onmicend=()=>stop();stopMic=stop;b.start=start;return b;
+}
+const heard=d=>el('div',{class:'split'},d);
+function askView(q,auto,talk){
+  const t=el('textarea',{placeholder:'اكتب أو تكلّم','aria-label':'اكتب أو تكلّم',rows:1});t.value=q||'';
+  const grow=()=>{t.style.height='auto';t.style.height=Math.min(t.scrollHeight+4,170)+'px'};
+  const deep=async(list,id)=>{put(...list,wait('أفهم السؤال…'));const r=await call('ask',{q:t.value});if(id!==run)return;if(r.error)return put(...list,err(r)||'');
+    const seen=new Set(list.map(n=>n.key)),more=r.items.filter(d=>!d.ref||!seen.has(d.ref));
+    if(!more.length&&!list.length)return put(msg('لم أجد',el('div',{},r.dropped?'وُجد كلام قريب، لكنه لم يطابق نص الكتاب حرفًا فلم أعرضه.':'بحثت في المكتبة الشاملة ولم أجد ما يطابق سؤالك. جرّب كلمات أخرى مما تذكره.')));
+    put(...list,...more.map((d,i)=>item(d,i+list.length)),r.note&&el('div',{class:'note'},r.note))};
+  // ما في ملفات البرنامج يظهر حالًا، وكلود لما سواه
+  const go=async()=>{stopMic(true);const v=t.value.trim();if(!v)return t.focus();const id=++run;put(wait('أبحث…'));const[a,h]=await Promise.all([call('quran',{q:v}),call('hadith',{q:v})]);if(id!==run)return;const n=v.split(/\s+/).length;
+    const mine=[...(a.error||n<2&&!a.length?[]:a.filter(d=>!d.near&&(n>2||a.length<3)).slice(0,2)),...(h.error?[]:h.filter(d=>d.all&&n>2).slice(0,2))],list=mine.map((d,i)=>{const e=item(d,i);e.key=d.ref;return e});
+    if(list.length&&!/[؟?]|من قال|سمعت|معنى|هل |ما هو|ما هي/.test(v))return put(...list,el('div',{class:'acts'},el('button',{class:'alt',onclick:()=>deep(list,++run)},'ابحث أوسع في كتب الشاملة')));deep(list,id)};
+  // الكلام يُصاغ ويُعرض أولًا، ولا يدخل الوورد إلا بضغطة
+  const write=async()=>{stopMic(true);const v=t.value.trim();if(!v)return t.focus();const id=++run;put(wait('أصوغ كلامك…'));const r=await call('compose',{q:v});if(id!==run)return;if(r.error)return put(err(r)||'',r.error!=='cancel'&&el('div',{class:'acts'},el('button',{class:'go',onclick:write},'أعد المحاولة'),el('button',{class:'alt',onclick:()=>call('talkraw')},'اكتب كلامي كما هو')));
+    if(r.do==='ask'){t.value=r.q;return go()}if(r.do==='proof')return show('proof');if(r.do==='undo')return put(msg('تراجعت عنه','عاد النص كما كان.'));
+    const enter=el('button',{class:'go',onclick:e=>{e.currentTarget.disabled=true;call('talkhere')}},'أدخله في الوورد'),warn=(r.items||[]).filter(i=>i.type==='check'||i.type==='missing'||i.weak).map(i=>el('div',{class:'watch'},i.type==='check'?'تأكد: '+i.text:i.type==='missing'?'لم أجد '+i.q:i.ref+': '+i.grade));
+    put(heard('هكذا سيُكتب في الوورد'),el('div',{class:'draft'},...r.runs.map(x=>x.aya&&set.Uthmani?el('span',{class:'aya'},x.t):x.note?[x.t,el('sup',{},'حاشية')]:x.t).flat()),...warn,el('div',{class:'acts'},enter,el('button',{class:'alt',onclick:write},'صياغة أخرى'),el('button',{class:'alt',onclick:()=>{put('');t.focus()}},'عدّل كلامي')));enter.focus()};
+  const pick=(a,f)=>async()=>{if(set.Act!==a)set=await call('set',{Act:a});f()};
+  const acts=el('div',{class:'acts two'},el('button',{class:'go',onclick:pick('write',write)},'اكتبه في الوورد'),el('button',{class:'go calm',onclick:pick('ask',go)},'ابحث')),tip=el('div',{class:'tip'});
+  const look=()=>{b.live.hidden=!mic;const has=!!t.value.trim()&&!mic;acts.hidden=!has;tip.hidden=has;tip.replaceChildren(...(mic?[set.Voice==='device'?'أسمعك. تكلّم، ثم اضغط «انتهيت».':'أسمعك. تكلّم، ثم ارفع يدك عن الزر.']:set.Voice==='device'?['ابحث عن آية أو حديث أو مقولة، أو قل ما تريد كتابته.']:['للكلام: اضغط ',ctrl(),' الأيمن ولا ترفعه، وتكلّم.']));grow();fit()};
+  const b=speak(t,{began:()=>{put('');look()},done:()=>{look();put('');if(t.value.trim())(set.Act==='ask'?go:write)()},fail:n=>{look();put(n)}});
+  t.addEventListener('input',look);t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();go()}};
+  m.append(el('div',{class:'ask'},t,b),b.live,acts,tip,out);put('');look();t.focus();if(auto)go();else if(talk)b.start();
 }
 function findView(kind,q){
-  const i=el('input',{placeholder:kind==='quran'?'اكتب ما تذكره من الآية':'اكتب ما تذكره من الحديث','aria-label':'البحث',autocomplete:'off'});i.value=q||'';
-  const go=async()=>{const v=i.value.trim(),id=++run;if(v.length<2)return put('');const r=await call(kind,{q:v});if(id!==run)return;if(r.error)return put(err(r));
-    const[mb,mx]=kind==='hadith'?under('ابحث في مسند أحمد وغيره','hadithmore',{q:v},'لم أجده في كتب السنة في الشاملة بهذا اللفظ.'):[];
-    const other=el('div',{class:'acts'},el('button',{class:'alt',onclick:()=>{show('ask',(kind==='quran'?'آية: ':'حديث: ')+v)}},kind==='quran'?'اسأل كلود عنها':'اسأل كلود عنه'),kind==='hadith'&&mb,kind==='hadith'&&link(dorar(v),'ابحث في الدرر السنية'));
-    const cut=kind==='hadith'?r.findIndex(d=>!d.all):-1,list=r.map(item);if(cut>0)list.splice(cut,0,el('div',{class:'split'},'أحاديث فيها بعض كلماتك'));
-    put(...(r.length?list:[kind==='quran'?msg('لم أجد هذه الآية','جرّب كلمتين أو ثلاثًا مما تذكره منها.'):msg('لم أجد هذا الحديث','بحثت في الكتب الستة والموطأ فلم أجده بهذا اللفظ. تحقق منه قبل أن تكتبه.')]),other,mx)};
-  i.oninput=()=>{clearTimeout(timer);timer=setTimeout(go,350)};m.append(el('div',{class:'ask'},i),out);put('');i.focus();if(q)go();
+  const i=el('input',{placeholder:kind==='quran'?'كلمات من الآية، أو: البقرة 255':'كلمات من الحديث، أو: البخاري 13','aria-label':'البحث',autocomplete:'off'});i.value=q||'';let later;
+  const claude=v=>el('button',{class:'alt',onclick:()=>show('ask',(kind==='quran'?'الآية التي فيها: ':'حديث: ')+v,true)},'ابحث بالمعنى عبر كلود');
+  const go=async()=>{clearTimeout(later);const v=i.value.trim(),id=++run;if(v.length<2)return put('');const r=await call(kind,{q:v});if(id!==run)return;if(r.error)return put(err(r));
+    const extra=kind==='hadith'?under('ابحث في مسند أحمد وغيره','hadithmore',{q:v},'لم أجده في كتب السنة في الشاملة بهذا اللفظ.'):[],other=el('div',{class:'acts'},claude(v),extra[0],kind==='hadith'&&link(dorar(v),'الدرر السنية'));
+    const sure=r.filter(d=>!d.near&&d.all!==false),some=r.filter(d=>!d.near&&d.all===false),near=r.filter(d=>d.near);let n=0;const list=[...sure.map(d=>item(d,n++)),some.length&&sure.length&&heard('أحاديث فيها بعض كلماتك'),...some.map(d=>item(d,n++)),near.length&&heard(sure.length+some.length?'قريب مما كتبت':'لم أجد هذا اللفظ، وهذا قريب منه'),...near.map(d=>item(d,n+++1))].filter(Boolean);
+    if(list.length)return put(...list,other,extra[1]);
+    // لا نقول «لم أجد» وهو ما زال يكتب، ولا قبل أن نبحث في الكتب الأوسع
+    put(wait(kind==='hadith'?'ليس في الكتب الستة. أبحث في كتب السنة الأخرى…':'أبحث…'));later=setTimeout(async()=>{if(id!==run)return;if(kind==='quran')return put(msg('لم أجد هذا اللفظ في المصحف','قد يكون اللفظ مختلفًا قليلًا. جرّب كلمتين تتذكرهما، أو ابحث بالمعنى.'),el('div',{class:'acts'},claude(v)));
+      const w=await call('hadithmore',{q:v});if(id!==run)return;if(!w.error&&w.items.length)return put(...w.items.map(item),other);put(msg('لم أجد هذا الحديث',w.error?'بحثت في الكتب الستة والموطأ. '+w.message:'بحثت في الكتب الستة والموطأ وكتب السنة في الشاملة فلم أجده بهذا اللفظ. تحقق منه قبل أن تكتبه.'),el('div',{class:'acts'},claude(v),link(dorar(v),'الدرر السنية')))},900)};
+  const b=speak(i,{began:()=>{b.live.hidden=false;put('')},done:()=>{b.live.hidden=true;go()},fail:n=>{b.live.hidden=true;put(n)}});
+  i.oninput=()=>{clearTimeout(timer);clearTimeout(later);timer=setTimeout(go,220)};i.onkeydown=e=>{if(e.key==='Enter'){clearTimeout(timer);go()}};b.live.hidden=true;m.append(el('div',{class:'ask'},i,b),b.live,out);put('');i.focus();if(q)go();
 }
 async function proofView(){
   m.append(out);const id=++run;put(wait('أراجع النص…'));const r=await call('proof');if(id!==run)return;if(r.error)return put(err(r)||el('div',{class:'acts'},el('button',{class:'go',onclick:()=>show('proof')},'راجع النص')));
@@ -126,24 +161,16 @@ function linkRow(small){
   setTimeout(async()=>{const s=await call('linkstate');if(s.step==='install'||s.step==='login'){going=true;lb.hidden=true;follow()}else look()},0);return box;
 }
 const K=n=>el('kbd',{},keys[n]);
-function helloView(){
-  m.append(el('div',{},el('h2',{},'أهلًا بك في مُعين'),el('ul',{class:'steps'},
-    el('li',{},el('b',{},'اكتب في الوورد كعادتك'),'إذا كتبت آية أو حديثًا ظهرت بطاقة صغيرة بالنص الصحيح. وغير ذلك لا يظهر مُعين إلا حين تضغط زره.'),
-    el('li',{},el('b',{},'زران داخل الوورد'),K(0),' يفتح مُعين، و',K(1),' تتكلم فيكتب عنك.'),
-    el('li',{},el('b',{},'المكتبة الشاملة موصولة من الآن'),'يبحث مُعين في كتبها عبر الإنترنت، بلا تسجيل ولا خطوة منك. أما الدرر السنية فيفتح لك صفحتها حين تطلب.'),
-    el('li',{},linkRow(true),el('div',{class:'ref'},'للسؤال وتصحيح الإملاء والكتابة بالكلام. البحث في القرآن والحديث يعمل بدونه.'))),
-    el('div',{class:'acts big'},el('button',{class:'go',onclick:()=>call('tour')},'ابدأ الجولة'),el('button',{class:'alt',onclick:()=>bye(300)},'لاحقًا'))));fit();
-}
 function setView(){
   const save=async(k,v)=>{set=await call('set',{[k]:v});zoom(set.Size);show('set')};
   const sw=(k,t,s)=>el('button',{class:'row',role:'switch','aria-checked':String(!!set[k]),onclick:()=>save(k,!set[k])},el('span',{},t,el('small',{},s)),el('span',{class:'sw'}));
   const upm=el('small',{},'يُثبَّت بهدوء ويعود مُعين وحده'),upb=el('button',{class:'go',onclick:async()=>{upb.disabled=true;upm.textContent='أنزّل النسخة الجديدة…';const r=await call('update');upm.textContent=r.error?r.message:'يُثبَّت الآن…';upb.disabled=!r.error}},'حدّث');
   const seg=(t,k,opts)=>el('div',{class:'row'},el('span',{},t),el('div',{class:'seg'},...opts.map(([v,l])=>el('button',{'aria-pressed':String(set[k]===v),onclick:()=>save(k,v)},l))));
-  m.append(el('div',{},el('h2',{},'الإعدادات'),fresh&&el('div',{class:'row'},el('span',{},'نسخة جديدة جاهزة: '+num(fresh),upm),upb),linkRow(),el('div',{class:'row'},el('span',{},'المكتبة الشاملة',el('small',{class:'ok'},'موصولة، ولا تحتاج إلى حساب'))),el('div',{class:'row'},el('span',{},'الأزرار داخل الوورد',el('small',{},K(0),' يفتح مُعين، ',K(1),' للكلام')),el('div',{class:'seg'},...[[0,'F9'],[1,'Ctrl+Alt+F9']].map(([v,l])=>el('button',{dir:'ltr','aria-pressed':String(set.Keys===v),onclick:async()=>{set=await call('set',{Keys:v});keys=(await call('open')).keys||keys;show('set')}},l)))),sw('Auto','اقترح وأنا أكتب','تظهر البطاقة عند كتابة آية أو حديث'),seg('كتابة الآيات','Uthmani',[[true,'رسم المصحف'],[false,'إملاء عادي']]),sw('Footnote','المصدر في الحاشية','للحديث والمقولات. وعند إيقافه يُكتب المصدر بعد النص'),seg('حجم الخط','Size',[[0,'صغير'],[1,'وسط'],[2,'كبير']]),sw('Startup','يعمل مع تشغيل الجهاز','يبدأ ساكنًا، ولا يفتح شيئًا حتى تضغط زره'),sw('Updates','يخبرني بالنسخ الجديدة','يسأل GitHub مرة في اليوم'),el('div',{class:'acts',style:'margin-top:1rem'},el('button',{class:'alt',onclick:()=>call('tour')},'الجولة التعريفية'))));fit();
+  m.append(el('div',{},el('h2',{},'الإعدادات'),fresh&&el('div',{class:'row'},el('span',{},'نسخة جديدة جاهزة: '+num(fresh),upm),upb),linkRow(),el('div',{class:'row'},el('span',{},'المكتبة الشاملة',el('small',{class:'ok'},'موصولة، ولا تحتاج إلى حساب'))),el('div',{class:'row'},el('span',{},'زر مُعين داخل الوورد',el('small',{},K(0),' يفتحه ويغلقه')),el('div',{class:'seg'},...[[0,'F9'],[1,'Ctrl+Alt+F9']].map(([v,l])=>el('button',{dir:'ltr','aria-pressed':String(set.Keys===v),onclick:async()=>{set=await call('set',{Keys:v});keys=(await call('open')).keys||keys;show('set')}},l)))),sw('Auto','اقترح وأنا أكتب','تظهر البطاقة عند كتابة آية أو حديث'),seg('من يسمع كلامي','Voice',[['claude','كلود'],['device','الجهاز']]),el('div',{class:'ref aside'},set.Voice==='device'?'تنزيل نحو ٨٢٠ ميجابايت مرة واحدة، وصوتك لا يخرج من جهازك. أقل دقة.':'أدق، ويُرسل صوتك إلى كلود بحسابك. شغّل Dictate anywhere في برنامج كلود.'),seg('كتابة الآيات','Uthmani',[[true,'رسم المصحف'],[false,'إملاء عادي']]),sw('Footnote','المصدر في الحاشية','للحديث والمقولات. وعند إيقافه يُكتب المصدر بعد النص'),seg('حجم الخط','Size',[[0,'صغير'],[1,'وسط'],[2,'كبير']]),sw('Startup','يعمل مع تشغيل الجهاز','يبدأ ساكنًا، ولا يفتح شيئًا حتى تضغط زره'),sw('Updates','يخبرني بالنسخ الجديدة','يسأل GitHub مرة في اليوم'),el('div',{class:'acts',style:'margin-top:1rem'},el('button',{class:'alt',onclick:()=>call('tour')},'الجولة التعريفية'))));fit();
 }
-function show(t,q,auto){if(mic)call('micstop',{quiet:true});mic=false;clearTimeout(timer);run++;tab=t;m.replaceChildren();m.scrollTop=0;out.replaceChildren();tabs.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));({ask:()=>askView(q,auto),quran:()=>findView('quran',q),hadith:()=>findView('hadith',q),proof:proofView,book:()=>bookView(q),set:setView,hello:helloView})[t]()}
+function show(t,q,auto,talk){stopMic(true);stopMic=()=>{};clearTimeout(timer);run++;tab=t;m.replaceChildren();m.scrollTop=0;out.replaceChildren();tabs.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));({ask:()=>askView(q,auto,talk),quran:()=>findView('quran',q),hadith:()=>findView('hadith',q),proof:proofView,book:()=>bookView(q),set:setView})[t]()}
 tabs.forEach(b=>b.onclick=async()=>{const o=await call('open');show(b.dataset.t,b.dataset.t==='proof'||b.dataset.t==='book'?'':(o.sel||'').trim().slice(0,400))});
 // يُستدعى عند كل فتح للنافذة
-window.onopen=async(d={})=>{const o=await call('open');set=o.set;keys=o.keys||keys;fresh=o.update;zoom(set.Size);const s=(o.sel||'').trim();show(d.tab||(s?'quran':'ask'),d.q||s.slice(0,400),d.go)};
+window.onopen=async(d={})=>{const o=await call('open');set=o.set;keys=o.keys||keys;plain();fresh=o.update;zoom(set.Size);const s=(o.sel||'').trim();show(d.tab||(s?'quran':'ask'),d.q||(d.talk?'':s.slice(0,400)),d.go,d.talk)};
 if(!(window.chrome&&chrome.webview))window.onopen(Object.fromEntries(new URLSearchParams(location.search)));else call('ready');
 </script></body></html>

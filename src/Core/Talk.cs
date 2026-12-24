@@ -8,7 +8,7 @@ public class MicError : Exception { public MicError(string m) : base(m) { } }
 public interface IMic { /** يبدأ التسجيل ١٦ كيلوهرتز. يرمي MicError */ void Start(Action<float[]> feed); void Stop(); }
 /// زر الكلام: ضغطة تبدأ وضغطة تنهي، ثم يُكتب ما قيل. كل ما تراه بطاقة الكلام يخرج من هنا
 public class Talker {
-  enum St { Off, Listen, Think } volatile St st; readonly Ear ear; readonly EarModel model; readonly IMic mic; readonly Func<string, JObject, Task<JToken>> brain; bool panel, heardAny, sound; string said = ""; int turn; Timer limit; CancellationTokenSource down;
+  enum St { Off, Listen, Think } volatile St st; readonly Ear ear; readonly EarModel model; readonly IMic mic; readonly Func<string, JObject, Task<JToken>> brain; bool panel, heardAny, sound; string said = "", last = ""; int turn; Timer limit; CancellationTokenSource down;
   public Action<bool, string, JToken> Send; /** (إلى نافذة السؤال؟، الحدث، البيانات) */ public Action<JObject> Open; /** يفتح نافذة مُعين */ public Action Idle;
   public Talker(Ear ear, EarModel model, IMic mic, Func<string, JObject, Task<JToken>> brain) { this.ear = ear; this.model = model; this.mic = mic; this.brain = brain; ear.Heard = t => { heardAny = true; if (st == St.Listen) Send(panel, "heard", t); }; }
   public bool Active => st != St.Off || model.Busy;
@@ -39,11 +39,14 @@ public class Talker {
       case "talk": await Key(); return ok;
       case "talkoff": { turn++; bool was = st == St.Think; st = St.Off; limit?.Dispose(); mic.Stop(); ear.Cancel(); down?.Cancel(); if (was) await brain("cancel", new JObject()); Show("off"); return ok; }
       case "talkget": { down = new CancellationTokenSource(); var g = model.Get(down.Token); while (!g.IsCompleted) { Show("need", Need()); await Task.WhenAny(g, Task.Delay(500)); } if (!down.IsCancellationRequested) if (model.Ready) Show("ready"); else Show("need", Need()); return ok; }
+      // نص جاهز، كتبه بيده أو كتبه كلود من كلامه: يُصاغ ويوضع في الوورد
+      case "talksay": { var q = ((string)a["q"] ?? "").Trim(); if (q == "") return new JObject { ["error"] = "empty", ["message"] = "اكتب أو تكلّم أولًا." }; if (st != St.Off) return new JObject { ["error"] = "busy", ["message"] = "ما زلت أكتب ما قبله. انتظر لحظة." }; int my = ++turn; panel = false; if (q != last) ear.Second = ""; said = q; Show("think"); Send(false, "heard", said); await Think(my); return ok; }
+      case "compose": return await brain(op, new JObject { ["q"] = a["q"], ["q2"] = (string)a["q"] == last ? ear.Second : "" });
       case "talkagain": { int my = ++turn; Show("think"); Send(false, "heard", said); await Think(my); return ok; }
       case "talkhere": case "talkraw": case "talkundo": Result(await brain(op == "talkhere" ? "sayagain" : op == "talkraw" ? "sayraw" : "sayundo", a)); return ok;
       case "talkfind": Show("off"); Open(new JObject { ["tab"] = "ask", ["q"] = a["q"], ["go"] = true }); return ok;
       case "mic": if (st != St.Off) return new JObject { ["error"] = "mic", ["message"] = "المايك مشغول الآن." }; if (!model.Ready) { await Begin(false); return new JObject { ["error"] = "need", ["message"] = "" }; } try { await Begin(true); return ok; } catch (MicError e) { return new JObject { ["error"] = "mic", ["message"] = e.Message }; }
-      case "micstop": { if (st != St.Listen || !panel) return new JObject { ["text"] = "" }; st = St.Think; try { var t = await Hush(); return t == "" && !(bool)(a["quiet"] ?? false) ? new JObject { ["error"] = "mic", ["message"] = Deaf(sound) } : new JObject { ["text"] = t }; } finally { st = St.Off; Idle?.Invoke(); } }
+      case "micstop": { if (st != St.Listen || !panel) return new JObject { ["text"] = "" }; st = St.Think; try { var t = last = await Hush(); return t == "" && !(bool)(a["quiet"] ?? false) ? new JObject { ["error"] = "mic", ["message"] = Deaf(sound) } : new JObject { ["text"] = t }; } finally { st = St.Off; Idle?.Invoke(); } }
       default: return null;
     }
   }

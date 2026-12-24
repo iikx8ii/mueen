@@ -9,21 +9,22 @@ namespace Mueen {
 /// الكتابة بالكلام: كلود يفهم ويصوغ، والبرنامج يضع كل نص منقول من مصدره
 public partial class Assistant {
   string said = "", second = ""; List<Piece> pieces; JArray report = new JArray(); Snap wrote;
+  /** كم حرفًا مما قبل المؤشر يُرسل مع الكلام */ const int Context = 3000;
   public Func<string, string, string, CancellationToken, Task<JObject>> Mind; // للاختبار دون كلود
   public Func<Task<string>> Login; // كذلك
-  async Task<JToken> Say(string q, string q2) {
+  async Task<JToken> Say(string q, string q2, bool look = false) {
     pieces = null; report = new JArray(); said = q; second = q2; if (Ar.Tokens(q).Count == 0) return Err("quiet", "لم أسمع كلامًا. قرّب المايك وأعد المحاولة.");
     cts?.Cancel(); var my = cts = new CancellationTokenSource(); status = "أفهم كلامك";
     try {
-      var s = word.Read(false); var b = s == null ? "" : s.Para.Substring(0, Math.Min(s.Caret, s.Para.Length)); if (b.Length > 600) b = b.Substring(b.Length - 600);
-      var r = await (Mind ?? claude.Dictate)(q, q2, b, my.Token); switch ((string)r["do"]) {
+      var s = word.Read(false); var b = s == null ? "" : s.Para.Substring(0, Math.Min(s.Caret, s.Para.Length)); string title = ""; if (s != null && !s.Note && word is IContext near) b = near.Before(s, Context, out title) ?? b; if (b.Length > Context) b = b.Substring(b.Length - Context);
+      var r = await (Mind ?? claude.Dictate)(q, q2, string.IsNullOrWhiteSpace(title) ? b : "[عنوان الباب: " + title.Trim() + "]\n" + b, my.Token); switch ((string)r["do"]) {
         case "ask": return new JObject { ["do"] = "ask", ["q"] = (string)r["q"] ?? q };
         case "proof": return new JObject { ["do"] = "proof" };
         case "undo": return Undo();
       }
       status = "أجلب النصوص من مصادرها"; await Loading; await Compose(r["parts"] as JArray ?? new JArray(), my.Token);
       foreach (var c in (r["check"] as JArray ?? new JArray()).Take(3)) report.Add(new JObject { ["type"] = "check", ["text"] = (string)c });
-      my.Token.ThrowIfCancellationRequested(); return pieces.Count == 0 ? Err("fail", "لم أفهم ما تريد كتابته. أعد المحاولة بعبارة أوضح.") : Write();
+      my.Token.ThrowIfCancellationRequested(); return pieces.Count == 0 ? Err("fail", "لم أفهم ما تريد كتابته. أعد المحاولة بعبارة أوضح.") : look ? Preview() : Write();
     } finally { if (cts == my) status = ""; }
   }
   static readonly char[] Tail = "،؛:.؟!»)]}\n ".ToCharArray();
@@ -66,9 +67,11 @@ public partial class Assistant {
     s = s.Replace("﴿", "").Replace("﴾", ""); int at = 0; foreach (var v in det.Verses(s).OrderBy(v => v.Start)) { if (v.Start < at) continue; Plain1(s.Substring(at, v.Start - at)); Quote("quran", v.Ws, v.We, "part"); report.Add(quran.Json(v.Ws, v.We, Set.Uthmani)); at = v.End; } Plain1(s.Substring(at));
   }
   void Plain1(string s) { if (s.Trim(' ') == "") return; Add(pieces.Count == 0 ? s.TrimStart(' ') : s.StartsWith(" ") ? s.TrimStart(' ') : s); }
+  /// النص كما سيدخل، ليراه صاحبه قبل أن يُكتب حرف في كتابه
+  JToken Preview() => new JObject { ["do"] = "preview", ["runs"] = new JArray(pieces.Select(x => new JObject { ["t"] = x.T, ["aya"] = x.Aya, ["note"] = x.Ref != null })), ["items"] = report };
   JToken Write() {
     if (pieces == null) return Moved; var s = word.Read(false); if (s == null) return Keep(Err("word", "افتح مستندًا في الوورد، ثم ضع المؤشر في مكان الكتابة.")); if (!s.Exact) return Keep(Err("field", "هذه الفقرة فيها حقول تمنع الكتابة الآمنة. ضع المؤشر في فقرة أخرى."));
-    var p = pieces.Select(x => new Piece { T = x.T.Replace('\n', '\r'), Aya = x.Aya, Ref = x.Ref }).ToList(); int at = s.Caret; if (s.Sel != "") { if (s.Sel.IndexOf('\r') >= 0) return Keep(Err("sel", "حددت أكثر من فقرة. ضع المؤشر في مكان الكتابة.")); at = s.SelStart + s.Sel.TrimEnd().Length; }
+    var p = pieces.Select(x => new Piece { T = x.T.Replace('\n', '\r'), Aya = x.Aya, Ref = x.Ref }).ToList(); int at = s.Caret; if (s.Sel != "") { if (s.Sel.IndexOf('\r') >= 0) return Keep(Err("sel", "حددت أكثر من فقرة. ضع المؤشر في مكان الكتابة.")); at = After(s.Para, s.SelStart + s.Sel.TrimEnd().Length); }
     if (at > 0 && " \v([{«﴿".IndexOf(s.Para[at - 1]) < 0 && Array.IndexOf(Tail, p[0].T[0]) < 0) p.Insert(0, new Piece { T = " " }); if (at < s.Para.Length && s.Para[at] > ' ' && Array.IndexOf(Tail, s.Para[at]) < 0) p.Add(new Piece { T = " " });
     if (!Place(s, s.Base + at, s.Base + at, "", p, "كتابة بالكلام")) return Keep(Moved); wrote = word.Read(false); word.Focus();
     return new JObject { ["do"] = "write", ["text"] = string.Concat(pieces.Select(x => x.T)), ["said"] = said, ["items"] = report };

@@ -34,6 +34,14 @@ public static class Ar {
       if (best > k) return best; var t = p; p = q; q = t; }
     return p[b.Length];
   }
+  static readonly string[] Pre = { "وبال", "فبال", "وكال", "وال", "فال", "بال", "كال", "ولل", "فلل", "لل", "ال", "و", "ف", "ب", "ل", "ك", "س" }, Suf = { "هما", "كما", "تهم", "تها", "ته", "هم", "هن", "كم", "كن", "نا", "ها", "ون", "ين", "ان", "ات", "وا", "ه", "ي", "ا", "ت", "ك" };
+  /// أصل تقريبي للكلمة بعد توحيدها، للبحث الواسع وحده
+  public static string Stem(string w) {
+    foreach (var p in Pre) if (w.Length - p.Length >= 3 && w.StartsWith(p, StringComparison.Ordinal)) { w = w.Substring(p.Length); break; } foreach (var s in Suf) if (w.Length - s.Length >= 3 && w.EndsWith(s, StringComparison.Ordinal)) { w = w.Substring(0, w.Length - s.Length); break; }
+    if (w.Length == 4 && w[1] == 'ا') w = w.Remove(1, 1); else if (w.Length == 4 && (w[2] == 'ا' || w[2] == 'و' || w[2] == 'ي')) w = w.Remove(2, 1); else if (w.Length == 4 && "يتنا".IndexOf(w[0]) >= 0) w = w.Substring(1); return w;
+  }
+  /// الأرقام المكتوبة في النص، عربية كانت أو هندية
+  public static List<int> Digits(string t) { var r = new List<int>(); int n = -1; foreach (var c in (t ?? "") + " ") { int d = c >= '0' && c <= '9' ? c - '0' : c >= '٠' && c <= '٩' ? c - '٠' : c >= '۰' && c <= '۹' ? c - '۰' : -1; if (d >= 0) n = n > 99999 ? n : Math.Max(n, 0) * 10 + d; else if (n >= 0) { r.Add(n); n = -1; } } return r; }
   public static string Num(int n) { var sb = new StringBuilder(); foreach (var c in n.ToString(CultureInfo.InvariantCulture)) sb.Append((char)('٠' + (c - '0'))); return sb.ToString(); }
 }
 }

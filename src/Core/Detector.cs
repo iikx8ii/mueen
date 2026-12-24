@@ -28,7 +28,7 @@ public class Detector {
     int br = before.LastIndexOf('﴿'), cl = before.LastIndexOf('﴾'), qa = After(t, QT, 45), ha = After(t, HT, 45); bool open = br >= 0 && (cl < br || !t.Any(x => x.S > cl)); if (br >= 0 && !open) qa = -1; var hd = h(); if (open) { int k = t.FindIndex(x => x.S > br); if (k >= 0) qa = Math.Max(qa, k); }
     if (hd != null && ha > qa) { var x = Said(hd, before, t, ha, true); if (x != null) return x.Typed == null ? null : x; }
     var s = Verse(before, t, qa); if (s != null) return s.Typed == null ? null : s;
-    return hd == null ? null : Said(hd, before, t, ha, false);
+    s = hd == null ? null : Said(hd, before, t, ha, false); return s?.Typed == null ? null : s;
   }
   static readonly Suggestion None = new Suggestion(); // وُجدت الآية ولا حاجة إلى اقتراح
   Suggestion Verse(string b, List<Tok> t, int trig) {

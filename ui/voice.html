@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>الكتابة بالكلام</title><link rel="stylesheet" href="app.css"><body><div class="chip voice" id="c"><div class="band"><span id="h"></span></div><div class="t" id="b" aria-live="polite"></div></div>
 <script type="module">
 import{call,el,icon,num,zoom}from'./lib.js';
-const $=id=>document.getElementById(id),c=$('c'),b=$('b'),h=$('h'),N=44;let state='off',heard='',bars=[],hide,said=false,poll,key='F8';
+const $=id=>document.getElementById(id),c=$('c'),b=$('b'),h=$('h'),N=44;let state='off',heard='',bars=[],hide,said=false,poll;
 const x=el('button',{class:'x'},icon.x());h.after(x);x.onclick=()=>call('talkoff');
 const fit=async()=>{await document.fonts.ready;c.style.height='auto';const n=c.offsetHeight;c.style.height='';call('resize',{h:n+2})};
 const btn=(t,op,a,cls='alt')=>el('button',{class:cls,onclick:()=>{c.inert=true;call(op,a);setTimeout(()=>c.inert=false,600)}},t),acts=(...k)=>el('div',{class:'acts'},...k);
@@ -11,8 +11,8 @@ const say=t=>{heard=t;live.textContent=t;live.classList.toggle('hint',!t);if(!t)
 const line=i=>i.type==='check'?el('li',{class:'look'},el('b',{},'تأكد: '),i.text):i.type==='missing'?el('li',{class:'look'},el('b',{},'لم أجد '),i.q,btn('ابحث عنه','talkfind',{q:i.q})):el('li',{},el('b',{},{quran:'آية: ',hadith:i.cut?'جزء من حديث: ':'حديث: ',quote:'قول: '}[i.type]),i.ref||i.src,i.weak&&el('div',{class:'rule weak'},i.grade+'. قد يخص بعض ألفاظه، فتحقق منه.'));
 const views={
   need:d=>face('الكتابة بالكلام','ليس الآن',el('p',{},d.busy?'أنزّل السماعة. يمكنك أن تكمل الكتابة حتى تنتهي.':'تحتاج هذه الميزة إلى تنزيل السماعة مرة واحدة، حجمها نحو '+num(d.mb)+' ميجابايت.'),!d.busy&&el('p',{class:'ref'},'صوتك يتحول إلى نص على هذا الجهاز ولا يخرج منه.'),d.message&&el('p',{class:'weak'},d.message),d.busy?el('div',{class:'count',style:`--p:${d.p}%`},d.p>95?'أجهّزها':num(d.p)+'٪',el('i')):acts(btn(d.message?'أكمل التنزيل':'نزّل السماعة','talkget',{},'go'))),
-  ready:()=>face('السماعة جاهزة','إغلاق',el('p',{},'اضغط '+key+' وتكلم، ثم اضغطه مرة ثانية إذا انتهيت.'),acts(btn('جرّب الآن','talk',{},'go'))),
-  listen:()=>{bars=Array(N).fill(0);draw();face('أسمعك','إلغاء',wave,live,acts(btn('انتهيت','talk',{},'go'),el('span',{class:'ref'},'أو اضغط '+key)));say('')},
+  ready:()=>face('السماعة جاهزة','إغلاق',el('p',{},'اضغط المايك في مُعين وتكلم، ثم اضغط «انتهيت».'),acts(btn('جرّب الآن','talk',{},'go'))),
+  listen:()=>{bars=Array(N).fill(0);draw();face('أسمعك','إلغاء',wave,live,acts(btn('انتهيت','talk',{},'go')));say('')},
   think:()=>{stat.textContent='أفهم كلامك…';face('أكتب ما قلت','إيقاف',live,el('div',{class:'wait'},el('i'),stat));if(!heard)live.textContent='';live.classList.remove('hint');clearInterval(poll);poll=setInterval(async()=>{if(state!=='think')return clearInterval(poll);const r=await call('status');if(r.text)stat.textContent=r.text+'…'},700)},
   done:d=>{const list=(d.items||[]).map(line),warn=d.items?.some(i=>i.type==='check'||i.type==='missing'||i.weak),orig=el('div',{class:'live',hidden:true},d.said),show=el('button',{class:'alt',onclick:()=>{orig.hidden=!orig.hidden;show.textContent=orig.hidden?'ما سمعته منك':'أخفه';said=true;fit()}},'ما سمعته منك');said=false;
     face('كُتب في الوورد','إغلاق',list.length>0&&el('ul',{},...list),orig,acts(btn('تراجع','talkundo'),show));if(!warn)later(9000)},
@@ -21,7 +21,7 @@ const views={
   off:()=>call('talkhide')};
 const later=n=>{clearTimeout(hide);hide=setTimeout(()=>{if(c.matches(':hover')||said)return later(3000);call('talkoff')},n)};
 const draw=()=>[...wave.children].forEach((e,i)=>e.style.transform=`scaleY(${Math.max(.06,bars[i])})`);
-window.onvoice=d=>{clearTimeout(hide);if(d.state!=='off')zoom(d.size??1);if(d.key)key='\u2066'+d.key+'\u2069';if(d.state==='listen')heard='';state=d.state;views[state](d)};
+window.onvoice=d=>{clearTimeout(hide);if(d.state!=='off')zoom(d.size??1);if(d.state==='listen')heard='';state=d.state;views[state](d)};
 window.onheard=t=>{if(state==='listen'||state==='think'){say(t);if(state==='think')live.classList.remove('hint')}};
 window.onlevel=v=>{bars.push(v);bars.shift();if(state==='listen')draw()};
 if(window.chrome&&chrome.webview)call('ready');else{const s=new EventSource('/events');s.onmessage=e=>{const m=JSON.parse(e.data);if(!m.panel)window['on'+m.ev]?.(m.d)}}
