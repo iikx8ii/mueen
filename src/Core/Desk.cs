@@ -24,7 +24,7 @@ public interface IBook {
   bool Block(string doc, string key, string title, IList<string[]> rows, bool table, string label);
   int[] Pages(string doc, int[] at);
   bool Go(string doc, int a, int b);
-  int Notes(string doc);
+  int Notes(string doc); string NoteText(string doc); // نص الحواشي كلها
 }
 /// «كتابي»: الفحص، والمراجع والحواشي، والفهارس، والمحفوظات
 public partial class Assistant {
@@ -75,7 +75,7 @@ public partial class Assistant {
   async Task<JToken> Desk(string op, JObject a) {
     switch (op) {
       case "book": return Overview();
-      case "bookcheck": return await Task.Run(() => Examine());
+      case "bookcheck": return await Task.Run(() => Examine((bool?)a["paper"] == true));
       case "bookgo": { var i = issues.FirstOrDefault(x => x.Id == (string)a["id"]); return i != null && book.Go(bookDoc, i.P.Base + i.Start, i.P.Base + i.End) ? Ok : Moved; }
       case "bookfix": return Mend((string)a["id"]);
       case "bookleave": { var i = issues.FirstOrDefault(x => x.Id == (string)a["id"]); if (i != null) { leave.Add(i.Kind + i.Wrong + i.Right); issues.Remove(i); } return Ok; }
@@ -125,7 +125,7 @@ public partial class Assistant {
   // ---------- فحص الكتاب
   static readonly Regex Lead = new Regex("(النبي|رسول الله|ﷺ|في الحديث|حديث|عليه الصلاة والسلام)[^«]{0,60}$"), RefRx = new Regex("﴿([^﴾]*)﴾\\s*[\\[(]([^\\])]{3,40})[\\])]"), AtRx = new Regex("^(?:سورة\\s+)?(.+?)\\s*[:،]\\s*(?:الآية\\s*:?\\s*)?([٠-٩0-9]+)(?:\\s*[-–]\\s*([٠-٩0-9]+))?$"), HadRx = new Regex("«([^»]{8,1500})»"), LeftRx = new Regex("\\[يُراجع: [^\\]]*\\]");
   static int Int(string s) => int.Parse(string.Concat(s.Select(c => c >= '٠' && c <= '٩' ? (char)('0' + c - '٠') : c)));
-  JToken Examine() {
+  JToken Examine(bool paper = false) {
     if (book == null) return NoDoc; status = "أقرأ الكتاب"; try {
       paras = book.Whole(out bookDoc); if (paras == null) return NoDoc; Loading.Wait(); issues = new List<Issue>(); int aya = 0, had = 0, skip = 0, i = 0;
       var found = new List<Issue>[paras.Count]; Parallel.For(0, paras.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) }, z => { var p = paras[z]; var issues = found[z] = new List<Issue>(); int c0 = Interlocked.Increment(ref i); if (c0 % 40 == 0) status = "أفحص الكتاب، " + Ar.Num(c0 * 100 / paras.Count) + "٪"; if (!p.Exact) { Interlocked.Increment(ref skip); return; } var t = p.Text; if (t.Length < 12) return; void Add(string kind, int s, int e, string right, string why, string q = null, bool ay = false, int[] bad = null) => issues.Add(new Issue { Kind = kind, P = p, Start = s, End = e, Wrong = t.Substring(s, e - s), Right = right, Why = why, Q = q, Aya = ay, Bad = bad });
@@ -137,13 +137,14 @@ public partial class Assistant {
             if (hs.Count == 0) { if (lead) Add("unknown", b0, b0 + g.Length, null, "لم أجده بهذا اللفظ في الكتب الستة والموطأ", string.Join(" ", k.Take(9).Select(x => g.Value.Substring(x.S, x.E - x.S)))); continue; } Interlocked.Increment(ref had);
             if (hs.Any(x => x.Exact == k.Count && x.Errs == 0) || !lead && k.Count < 6) continue; var h = hs.OrderByDescending(x => Math.Round(x.Score)).ThenBy(hadith.Rank).First(); int s0 = b0 + k[h.Qs].S, e0 = b0 + k[h.Qe].E; if (Marked(t.Substring(s0, e0 - s0))) continue; Add("hadith", s0, e0, hadith.Slice(h.Ds, h.De), "اللفظ في " + hadith.Source(h.Ds) + ". قد يكون ما كتبته رواية أخرى"); }
         foreach (Match m in LeftRx.Matches(t)) Add("left", m.Index, m.Index + m.Length, null, "نص لم يُعثر عليه عند الكتابة بالكلام، وما زال ينتظرك"); }); foreach (var x in found) if (x != null) issues.AddRange(x);
+      Tally sum = null; if (paper) { status = "أقابل الإحالات بالمراجع"; sum = Submit(paras, issues, book.NoteText(bookDoc)); }
       issues.RemoveAll(x => leave.Contains(x.Kind + x.Wrong + x.Right)); status = "أحدد الصفحات"; var pg = book.Pages(bookDoc, issues.Select(x => x.P.Base + x.Start).ToArray()); for (int n = 0; n < issues.Count; n++) { issues[n].Id = n.ToString(); if (pg != null) issues[n].Page = pg[n]; }
-      return new JObject { ["ayat"] = aya, ["ahadith"] = had, ["skip"] = skip, ["issues"] = new JArray(issues.Select(Show)) };
+      return new JObject { ["ayat"] = aya, ["ahadith"] = had, ["skip"] = skip, ["cites"] = sum?.Cites, ["refs"] = sum?.Refs, ["list"] = sum?.List, ["issues"] = new JArray(issues.Select(Show)) };
     } finally { status = ""; }
   }
   static JObject Show(Issue x) { var t = x.P.Text; int a = Math.Max(0, x.Start - 50), b = Math.Min(t.Length, x.End + 40); if (a > 0) { int sp = t.IndexOf(' ', a); if (sp >= 0 && sp < x.Start) a = sp + 1; } return new JObject { ["id"] = x.Id, ["kind"] = x.Kind, ["page"] = x.Page, ["pre"] = t.Substring(a, x.Start - a), ["wrong"] = x.Wrong, ["post"] = t.Substring(x.End, b - x.End).TrimEnd('\r'), ["right"] = x.Right, ["why"] = x.Why, ["q"] = x.Q, ["aya"] = x.Aya, ["bad"] = x.Bad == null ? null : new JArray(x.Bad) }; }
   JToken Mend(string id) {
-    var e = issues.FirstOrDefault(x => x.Id == id); if (e?.Right == null) return Moved; if (!book.Go(bookDoc, e.P.Base + e.Start, e.P.Base + e.End)) return Again; var s = new Snap { Para = e.P.Text, Base = e.P.Base, Exact = true, Doc = bookDoc, Story = 1 };
+    var e = issues.FirstOrDefault(x => x.Id == id); if (e?.Right == null) return Moved; if (e.Kind == "noref") { e.Start = e.End; e.Wrong = ""; } /* نضيف بعد الآية ولا نلمسها */ if (!book.Go(bookDoc, e.P.Base + e.Start, e.P.Base + e.End)) return Again; var s = new Snap { Para = e.P.Text, Base = e.P.Base, Exact = true, Doc = bookDoc, Story = 1 };
     if (!word.Replace(s, s.Base + e.Start, s.Base + e.End, e.Wrong, new[] { new Piece { T = e.Right, Aya = e.Aya && Set.Uthmani } }, null, "تصحيح")) return Again; e.P.Text = e.P.Text.Substring(0, e.Start) + e.Right + e.P.Text.Substring(e.End); int d = e.Right.Length - (e.End - e.Start);
     foreach (var o in issues) if (o != e && o.P == e.P && o.Start >= e.End) { o.Start += d; o.End += d; } foreach (var p in paras) if (p.Base > e.P.Base) p.Base += d; issues.Remove(e); return Ok;
   }

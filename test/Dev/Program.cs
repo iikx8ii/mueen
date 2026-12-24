@@ -20,6 +20,7 @@ class FakeWord : IWord, IBook, ISheet, IContext {
   public bool Block(string doc, string key, string title, IList<string[]> rows, bool table, string label) { Steps.Add(label); var t = title + "\r" + string.Join("\r", rows.Select(r => string.Join("\t", r))); int a; if (Blocks.TryGetValue(key, out var b)) { Blocks.Remove(key); Edit(b.Item1, b.Item2, ""); a = b.Item1; } else { Edit(Doc.Length, Doc.Length, "\r"); a = Doc.Length; } Edit(a, a, t); Blocks[key] = (a, a + t.Length); return true; }
   public int[] Pages(string doc, int[] at) => at.Select(x => 1 + x / 300).ToArray();
   public bool Go(string doc, int a, int b) { Caret = a; SelLen = b - a; return b <= Doc.Length; }
+  public string NoteText(string doc) => string.Join("\r", Notes);
   int IBook.Notes(string doc) => Doc.Count(c => c == '¹');
 }
 static class P {

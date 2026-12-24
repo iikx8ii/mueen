@@ -42,6 +42,7 @@ public class WordLink : IWord, IBook, ISheet, IContext {
       var text = string.Concat(pieces.Select(p => p.T)); if (start == end) r.InsertAfter(text); else r.Text = text; wrote = true; int stop = start + text.Length, at = start;
       if (text.Length > 0) { r.SetRange(start, stop); r.Select(); a.Selection.RtlRun(); }
       foreach (var p in pieces) { if (p.Aya) { r.SetRange(at, at + p.T.Length); r.Font.Name = "Amiri Quran"; r.Font.NameBi = "Amiri Quran"; } at += p.T.Length; }
+      if (start == end && start > 0 && !pieces.Any(p => p.Aya)) Plain(doc, r, start, stop);
       int extra = 0; at = stop; for (int i = pieces.Count - 1; i >= 0; at -= pieces[i--].T.Length) { // من الآخر إلى الأول حتى لا تتحرك المواضع
         var note = pieces[i].Note ?? (i == pieces.Count - 1 ? footnote : null); if (note != null) { r.SetRange(at, at); Foot(doc, r, note); extra++; }
         if (pieces[i].Cite != null) { if (note != null) r.SetRange(at, at + 1); else r.SetRange(at - pieces[i].T.Length, at); Tag(doc, r, pieces[i].Cite); } }
@@ -49,6 +50,8 @@ public class WordLink : IWord, IBook, ISheet, IContext {
     } finally { undo.EndCustomRecord(); if (wrote && !ok) { object one = 1; doc.Undo(ref one); } if (track) doc.TrackRevisions = true; } // إما أن يكتمل الإدراج كله أو يعود النص كما كان
   }, false);
   public bool Undo(Snap after) => On(a => { var n = Read(a, false); if (n.Doc != after.Doc || n.Story != after.Story || n.Base != after.Base || n.Para != after.Para) return false; object one = 1; return a.ActiveDocument.Undo(ref one); }, false);
+  /// ما يُكتب بعد آية مباشرة يرث خط المصحف: نعيده إلى خط الفقرة
+  static void Plain(Word.Document doc, Word.Range r, int a, int b) { const string M = "Amiri Quran"; r.SetRange(a, b); if (r.Font.NameBi != M) return; var p = r.Paragraphs.First.Range; var f = doc.Range(p.Start, p.Start + 1).Font; if (f.NameBi == M) { object st = r.ParagraphFormat.get_Style(); if (!(st is Word.Style y)) return; f = y.Font; } string bi = f.NameBi, la = f.Name; r.Font.NameBi = bi; r.Font.Name = la; }
   static void Foot(Word.Document doc, Word.Range r, string text) { object miss = Type.Missing, ft = text; var f = doc.Footnotes.Add(r, ref miss, ref ft); f.Range.ParagraphFormat.ReadingOrder = Word.WdReadingOrder.wdReadingOrderRtl; }
   // ---------- الكتاب كله
   const string Pre = "_mueen_", Blk = "_mueenList"; // علامة تبدأ بشرطة لا تظهر للكاتب
@@ -71,6 +74,7 @@ public class WordLink : IWord, IBook, ISheet, IContext {
   }
   public List<Mark> Marks(string doc) => On(a => { var d = Open(a, doc); if (d == null) return new List<Mark>(); return Tags(d, Pre).Select(x => { bool n = x.Item2.Footnotes.Count == 1; return new Mark { Id = x.Item1, At = x.Item2.Start, Note = n, Text = n ? x.Item2.Footnotes[1].Range.Text : x.Item2.Text }; }).OrderBy(x => x.At).ToList(); }, new List<Mark>());
   public int Notes(string doc) => On(a => Open(a, doc)?.Footnotes.Count ?? 0, 0);
+  public string NoteText(string doc) => On(a => { var d = Open(a, doc); return d == null || d.Footnotes.Count == 0 ? "" : d.StoryRanges[Word.WdStoryType.wdFootnotesStory].Text ?? ""; }, "");
   /// نص الذاكرة قد يطول، والوورد يحد طول المتغير، فنقسمه
   public string Var(string doc, string set) => On(a => {
     var d = Open(a, doc); if (d == null) return null; var all = d.Variables.Cast<Word.Variable>().Where(v => v.Name.StartsWith("mueen", StringComparison.Ordinal)).ToDictionary(v => v.Name, v => v); if (set == null) { var s = ""; for (int i = 0; all.TryGetValue("mueen" + i, out var v); i++) s += v.Value; return s.TrimEnd('\u200b'); }

@@ -30,7 +30,7 @@ class Mock : DispatchProxy {
       case "range.get_Tables": return Of<Word.Tables>("tbs", D, S, E); case "tbs.get_Count": return D.Tables.Count(t => t.Key >= S && t.Key < E); case "tbs.get_Item": return Of<Word.Table>("tb", D, D.Tables.Keys.First(k => k >= S && k < E)); case "tb.Delete": { int e = D.T.ToString().IndexOf('\u0007', S) + 1; D.Tables.Remove(S); D.Del(S, e); return null; } case "range.ConvertToTable": { D.Tables[S] = D.T.ToString(S, E - S).Split('\r').Select(l => l.Split('\t')).ToArray(); D.Ins(E, "\u0007"); return Of<Word.Table>("tb", D, S); }
       case "tb.get_Range": return R(S, D.T.ToString().IndexOf('\u0007', S) + 1); case "tb.get_Borders": return Of<Word.Borders>("nul", D); case "tb.get_Rows": return Of<Word.Rows>("rows", D, S); case "rows.get_Item": return Of<Word.Row>("row", D, S); case "row.get_Range": return R(S, S + 1); case "tb.set_TableDirection": case "nul.set_Enable": case "rows.set_AllowBreakAcrossPages": case "row.set_HeadingFormat": case "font.set_BoldBi": case "range.set_Style": case "pf.set_Alignment": case "app.set_ScreenUpdating": return null; case "range.get_Information": return 1 + S / 300; case "win.ScrollIntoView": return null; case "range.get_ParagraphFormat": return Of<Word.ParagraphFormat>("pf", D); case "pf.set_ReadingOrder": return null;
     }
-    if (Kind + "." + n == "range.GoTo") throw new COMException("لا عنوان قبله"); throw new NotImplementedException(Kind + "." + n);
+    if (Kind + "." + n == "font.get_NameBi") return "Traditional Arabic"; if (Kind + "." + n == "range.GoTo") throw new COMException("لا عنوان قبله"); throw new NotImplementedException(Kind + "." + n);
   }
 }
 static class WordTest {
